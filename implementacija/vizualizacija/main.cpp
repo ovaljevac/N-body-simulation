@@ -22,7 +22,9 @@ enum Control { count_id = 101, seed_id, distribution_id, backend_id, threads_id,
 constexpr const wchar_t* backend_labels[] = {
     L"Direct - osnovna", L"Direct - blokovska", L"Direct - SIMD",
     L"Direct - OpenMP", L"Direct - OpenMP + SIMD", L"Barnes-Hut - osnovna",
-    L"Barnes-Hut - optimizovana", L"Barnes-Hut - OpenMP"};
+    L"Barnes-Hut - optimizovana", L"Barnes-Hut - OpenMP",
+    L"Barnes-Hut - SIMD", L"Barnes-Hut - OpenMP + SIMD"};
+static_assert(std::size(backend_labels) == nbody::backends.size());
 
 // Prozor posjeduje samo svoje stanje i kontrole. Fizika, octree i integrator
 // ostaju u nbody_core, istom kodu koji koriste benchmark i numericki testovi.

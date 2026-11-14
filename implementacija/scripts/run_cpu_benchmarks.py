@@ -45,7 +45,7 @@ def main():
                     for threads in args.threads:
                         # Serijske verzije mjere se jednom; naredni broj niti
                         # ponavlja samo paralelne verzije odgovarajuceg algoritma.
-                        parallel_backends = ['bh_openmp'] if algorithm == 'barnes_hut' else ['openmp', 'openmp_simd']
+                        parallel_backends = ['bh_openmp', 'bh_openmp_simd'] if algorithm == 'barnes_hut' else ['openmp', 'openmp_simd']
                         modes = ['all'] if threads == args.threads[0] else parallel_backends
                         for backend in modes:
                             command = [str(exe), '--n', str(n), '--threads', str(threads),
@@ -80,7 +80,8 @@ def main():
         sequential = medians[(algorithm, theta, n, distribution, serial, '1')]
         # Ubrzanje nitima poredimo sa odgovarajucom serijskom petljom.
         # BH koristi isti theta i ukljucuje gradnju stabla u oba vremena.
-        serial_backend = {'openmp': 'sequential', 'openmp_simd': 'simd', 'bh_openmp': 'bh_optimized'}.get(backend, backend)
+        serial_backend = {'openmp': 'sequential', 'openmp_simd': 'simd', 'bh_openmp': 'bh_optimized',
+                          'bh_openmp_simd': 'bh_simd'}.get(backend, backend)
         matching_serial = medians[(algorithm, theta, n, distribution, serial_backend, '1')]
         speedup = matching_serial / median
         direct = medians.get(('direct', '0.5', n, distribution, 'sequential', '1'))
@@ -90,7 +91,7 @@ def main():
                             speedup_vs_sequential=sequential / median,
                             speedup_vs_matching_serial=speedup,
                             speedup_vs_direct=direct / median if direct is not None else '',
-                            cpu_efficiency=speedup / int(threads) if backend in ['openmp', 'openmp_simd', 'bh_openmp'] else '',
+                            cpu_efficiency=speedup / int(threads) if backend in ['openmp', 'openmp_simd', 'bh_openmp', 'bh_openmp_simd'] else '',
                             median_tree_seconds=statistics.median(float(r['tree_seconds_per_step']) for r in rows),
                             median_force_seconds=statistics.median(float(r['force_seconds_per_step']) for r in rows),
                             leaf_capacity=rows[0]['leaf_capacity'], max_depth=rows[0]['max_depth'],
@@ -102,7 +103,7 @@ def main():
     metadata = dict(platform=platform.platform(), processor=platform.processor(),
                     processor_identifier=os.environ.get('PROCESSOR_IDENTIFIER'),
                     logical_cpus=os.cpu_count(), executable=str(exe), commands=commands,
-                    note='OpenMP/sequential, OpenMP+SIMD/simd, bh_openmp/bh_optimized. Ukupno BH vrijeme ukljucuje gradnju stabla. Theta i greska su u CSV-u.')
+                    note='OpenMP/sequential, OpenMP+SIMD/simd, bh_openmp/bh_optimized, bh_openmp_simd/bh_simd. Ukupno BH vrijeme ukljucuje gradnju stabla i pripremu SIMD izvora. Theta i greska su u CSV-u.')
     (args.out / 'metadata.json').write_text(json.dumps(metadata, indent=2), encoding='utf-8')
     print(f'Saved {len(observations)} observations and {len(summary)} summaries to {args.out}')
 

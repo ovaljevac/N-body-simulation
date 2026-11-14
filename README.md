@@ -4,9 +4,13 @@ Projekat iz predmeta **Paralelni računarski sistemi**: simulacija gravitacionog
 
 Cilj je odvojeno ispitati **ubrzanje paralelizacijom istog algoritma** i **razlike između algoritama za isti fizički problem**. Uz vrijeme izvršavanja analiziraju se skalabilnost, troškovi pojedinih faza i tačnost aproksimacija.
 
-Implementiran je **CPU dio za Direct N-body i Barnes–Hut**. Direct ima sekvencijalnu, blokovsku, SIMD, OpenMP i OpenMP + SIMD varijantu. Barnes–Hut ima osnovni rekurzivni, optimizovani iterativni i OpenMP obilazak zajedničkog octree stabla; gradnja stabla je sekvencijalna u sve tri verzije. Podržani su FP32/FP64, leapfrog, numerički testovi i CSV mjerenja. Zaseban Windows modul [vizualizacija/](implementacija/vizualizacija/) prikazuje kretanje tijela u ravni XY i koristi isti numerički kod. Sav kod i upute su u [implementacija/](implementacija/), a rezultati se generišu lokalno. FMM i CUDA ostaju plan rada.
+Implementiran je **CPU dio za Direct N-body i Barnes–Hut**, sa po pet CPU izvedbi. Direct ima sekvencijalnu, blokovsku, SIMD, OpenMP i OpenMP + SIMD varijantu. Barnes–Hut ima osnovni rekurzivni, optimizovani iterativni, OpenMP, SIMD i OpenMP + SIMD proračun. BH SIMD obrađuje direktne interakcije u listovima, a gradnja stabla je sekvencijalna u svih pet verzija. Podržani su FP32/FP64, leapfrog, numerički testovi i CSV mjerenja. Zaseban Windows modul [vizualizacija/](implementacija/vizualizacija/) prikazuje kretanje tijela u ravni XY i koristi isti numerički kod. Sav kod i upute su u [implementacija/](implementacija/), a rezultati se generišu lokalno. FMM i CUDA ostaju plan rada.
 
 ## Dokumentacija
+
+Rezultati svih deset CPU izvedbi, funkcije koje troše najviše vremena, OpenMP/SIMD paralelizacija, sistemske funkcije i izmjereni L1/L2/L3 cache pokazatelji objedinjeni su u [PDF izvještaju s VTune screenshotovima](docs/kratka-cpu-analiza/Kratka-CPU-analiza.pdf).
+
+Profilisanje ponavlja `implementacija/scripts/profile_windows.ps1`, a benchmark seriju `implementacija/scripts/benchmark_bh_simd.py`. Lokalni buildovi i VTune rezultati isključeni su iz Gita.
 
 Folder [docs/](docs/) sadrži PDF literaturu. Detaljan popis, izvori i preporučeni redoslijed čitanja nalaze se u [docs/README.md](docs/README.md).
 

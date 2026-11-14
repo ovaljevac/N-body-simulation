@@ -111,19 +111,26 @@ void short_simulation() {
 }
 
 // Pri nenultom theta dozvoljavamo malu gresku prema Direct, ovdje do 1% L2.
-// Tri BH izvedbe moraju dati isti rezultat; prag vazi za ove izabrane ulaze.
+// Skalarne BH izvedbe daju isti rezultat; SIMD redukcija se poredi tolerancijom.
 void bh_approximation() {
-    Config config; // theta=0.5: sve tri BH verzije imaju istu aproksimaciju.
+    Config config; // theta=0.5: sve BH verzije koriste istu aproksimaciju.
     for (auto distribution : {"uniform", "clustered"}) {
         const auto bodies = initial_state(257, 42, distribution);
         const auto reference = reference_forces(bodies, config);
         Acceleration baseline;
         accelerations(bodies, baseline, config, Backend::bh_sequential);
-        for (auto backend : {Backend::bh_sequential, Backend::bh_optimized, Backend::bh_openmp}) {
+        Reference baseline_reference;
+        baseline_reference.x.assign(baseline.x.begin(), baseline.x.end());
+        baseline_reference.y.assign(baseline.y.begin(), baseline.y.end());
+        baseline_reference.z.assign(baseline.z.begin(), baseline.z.end());
+        for (auto backend : {Backend::bh_sequential, Backend::bh_optimized, Backend::bh_openmp,
+                             Backend::bh_simd, Backend::bh_openmp_simd}) {
             Acceleration a;
             accelerations(bodies, a, config, backend);
             require(compare(a, reference).relative_l2 < 0.01, "BH greska mora biti ispod 1% na ovom skupu");
-            require(same(a, baseline), "BH optimizacije ne smiju promijeniti rezultat");
+            if (backend == Backend::bh_simd || backend == Backend::bh_openmp_simd)
+                require(compare(a, baseline_reference).relative_l2 < tolerance, "BH SIMD mora zadrzati istu aproksimaciju");
+            else require(same(a, baseline), "BH optimizacije ne smiju promijeniti rezultat");
         }
     }
 }
@@ -139,12 +146,45 @@ void bh_depth_limit() {
     bodies.x[0] = 1;
     for (std::size_t i = 1; i < bodies.size(); ++i) bodies.x[i] = Real(1e-8 * double(i));
     const auto reference = reference_forces(bodies, config);
-    for (auto backend : {Backend::bh_sequential, Backend::bh_optimized, Backend::bh_openmp}) {
+    for (auto backend : {Backend::bh_sequential, Backend::bh_optimized, Backend::bh_openmp,
+                         Backend::bh_simd, Backend::bh_openmp_simd}) {
         Acceleration a;
         SolverTiming timing;
         accelerations(bodies, a, config, backend, &timing);
         require(timing.tree_depth == config.max_depth, "Podjela mora stati na maksimalnoj dubini");
         require(compare(a, reference).relative_l2 < tolerance, "Tijela u zadnjem listu ne smiju biti izgubljena");
+    }
+}
+
+// Razliciti kapaciteti lista, neparni ostaci i ogranicena dubina provjeravaju
+// SIMD repove i izostavljanje cilja iz vlastitog lista, uz razlicite mase.
+void bh_simd_leaves() {
+    for (auto distribution : {"uniform", "clustered"}) {
+        auto bodies = initial_state(257, 123, distribution);
+        for (std::size_t i = 0; i < bodies.size(); ++i)
+            bodies.mass[i] = Real(1 + i % 11) / Real(bodies.size());
+        for (auto capacity : {1, 7, 8, 17, 64}) {
+            for (auto theta : {Real(0), Real(0.5)}) {
+                Config config;
+                config.leaf_capacity = capacity;
+                config.theta = theta;
+                config.max_depth = 2;
+                Acceleration scalar, serial, parallel_result;
+                accelerations(bodies, scalar, config, Backend::bh_optimized);
+                Reference expected;
+                expected.x.assign(scalar.x.begin(), scalar.x.end());
+                expected.y.assign(scalar.y.begin(), scalar.y.end());
+                expected.z.assign(scalar.z.begin(), scalar.z.end());
+                omp_set_num_threads(1);
+                accelerations(bodies, serial, config, Backend::bh_simd);
+                for (int threads : {1, 4}) {
+                    omp_set_num_threads(threads);
+                    accelerations(bodies, parallel_result, config, Backend::bh_openmp_simd);
+                    require(same(serial, parallel_result), "BH SIMD rezultat ne smije zavisiti od broja niti");
+                    require(compare(parallel_result, expected).relative_l2 < tolerance, "BH SIMD listovi i repovi");
+                }
+            }
+        }
     }
 }
 
@@ -159,7 +199,8 @@ int main() {
         short_simulation();
         bh_approximation();
         bh_depth_limit();
-        std::cout << "PASS: 7 test scenarios (" << (sizeof(Real) == 4 ? "FP32" : "FP64") << ")\n";
+        bh_simd_leaves();
+        std::cout << "PASS: 8 test scenarios (" << (sizeof(Real) == 4 ? "FP32" : "FP64") << ")\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';

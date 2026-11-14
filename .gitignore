@@ -1,0 +1,6 @@
+/.tools/
+/Nbody/
+/tmp/
+/output/
+__pycache__/
+*.pyc

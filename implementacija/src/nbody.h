@@ -17,10 +17,11 @@ using Real = float;
 #endif
 
 enum class Backend { sequential, blocked, simd, openmp, openmp_simd,
-    bh_sequential, bh_optimized, bh_openmp };
+    bh_sequential, bh_optimized, bh_openmp, bh_simd, bh_openmp_simd };
 constexpr std::array backends = {Backend::sequential, Backend::blocked,
     Backend::simd, Backend::openmp, Backend::openmp_simd,
-    Backend::bh_sequential, Backend::bh_optimized, Backend::bh_openmp};
+    Backend::bh_sequential, Backend::bh_optimized, Backend::bh_openmp,
+    Backend::bh_simd, Backend::bh_openmp_simd};
 
 // Direct koristi velicine blokova, a Barnes-Hut theta i granice podjele.
 // theta=0 otvara sve cvorove; veci theta dopusta vise grupnih aproksimacija.

@@ -26,6 +26,9 @@ struct Node {
 struct Tree {
     std::vector<Node> nodes;
     std::vector<std::size_t> order, rank, scratch;
+    // SIMD izvori su u istom prostornom poretku kao order. Priprema se
+    // ukljucuje u tree_seconds i potrebna je samo SIMD izvedbama.
+    std::vector<Real> x, y, z, mass;
     std::size_t depth = 0;
 };
 
@@ -104,7 +107,7 @@ std::size_t build_node(Tree& tree, const Bodies& bodies, const Config& config,
 
 // Korijenska kocka obuhvata sve tri ose, pa se gradi zajednicko stablo.
 // Mala ekspanzija granice cuva krajnje tacke, a rank se popunjava nakon podjele.
-Tree build_tree(const Bodies& bodies, const Config& config) {
+Tree build_tree(const Bodies& bodies, const Config& config, bool simd_sources) {
     Tree tree;
     tree.order.resize(bodies.size());
     tree.rank.resize(bodies.size());
@@ -124,6 +127,15 @@ Tree build_tree(const Bodies& bodies, const Config& config) {
     if (!std::isfinite(2 * half)) throw std::invalid_argument("Prostorni opseg stabla je prevelik");
     build_node(tree, bodies, config, 0, bodies.size(), center, half, 0);
     for (std::size_t k = 0; k < tree.order.size(); ++k) tree.rank[tree.order[k]] = k;
+    if (simd_sources) {
+        tree.x.resize(bodies.size()); tree.y.resize(bodies.size());
+        tree.z.resize(bodies.size()); tree.mass.resize(bodies.size());
+        for (std::size_t k = 0; k < tree.order.size(); ++k) {
+            const auto i = tree.order[k];
+            tree.x[k] = bodies.x[i]; tree.y[k] = bodies.y[i];
+            tree.z[k] = bodies.z[i]; tree.mass[k] = bodies.mass[i];
+        }
+    }
     return tree;
 }
 
@@ -164,6 +176,39 @@ void leaf_force(const Node& node, const Tree& tree, const Bodies& bodies, std::s
     }
 }
 
+// Vektorizuju se nezavisne interakcije unutar jednog lista, nad uzastopnim
+// SoA izvorima. Obilazak i kriterij otvaranja ostaju isti kao u bh_optimized.
+void leaf_range_simd(const Tree& tree, std::size_t begin, std::size_t end,
+                     Real xi, Real yi, Real zi, const Config& config,
+                     Real& ax, Real& ay, Real& az) {
+    const Real* x = tree.x.data(); const Real* y = tree.y.data();
+    const Real* z = tree.z.data(); const Real* mass = tree.mass.data();
+    const Real epsilon2 = config.epsilon * config.epsilon;
+    Real sx = 0, sy = 0, sz = 0;
+    #pragma omp simd reduction(+:sx,sy,sz)
+    for (std::size_t k = begin; k < end; ++k) {
+        const Real dx = x[k] - xi, dy = y[k] - yi, dz = z[k] - zi;
+        const Real inverse = Real(1) / std::sqrt(dx * dx + dy * dy + dz * dz + epsilon2);
+        const Real factor = config.gravity * mass[k] * inverse * inverse * inverse;
+        sx += dx * factor; sy += dy * factor; sz += dz * factor;
+    }
+    ax += sx; ay += sy; az += sz;
+}
+
+void leaf_force_simd(const Node& node, const Tree& tree, const Bodies& bodies, std::size_t target,
+                     const Config& config, Real& ax, Real& ay, Real& az) {
+    const auto rank = tree.rank[target];
+    const Real xi = bodies.x[target], yi = bodies.y[target], zi = bodies.z[target];
+    // Vlastiti izvor izostavljamo prije SIMD petlje; rubni i kratki listovi
+    // time ne trebaju maskirano grananje, a razlicite poklopljene tacke ostaju.
+    if (rank >= node.begin && rank < node.end) {
+        leaf_range_simd(tree, node.begin, rank, xi, yi, zi, config, ax, ay, az);
+        leaf_range_simd(tree, rank + 1, node.end, xi, yi, zi, config, ax, ay, az);
+    } else {
+        leaf_range_simd(tree, node.begin, node.end, xi, yi, zi, config, ax, ay, az);
+    }
+}
+
 // Osnovni obilazak prati osam djece rekurzivno. Listovi se računaju direktno,
 // a prihvaćeni udaljeni čvor daje jedno djelovanje iz svog centra mase.
 void recursive_force(std::size_t index, const Tree& tree, const Bodies& bodies, std::size_t target,
@@ -183,12 +228,16 @@ void recursive_force(std::size_t index, const Tree& tree, const Bodies& bodies, 
 // Optimizovani obilazak ne koristi rekurziju ni pomoćni stek. Otvaranje ide
 // na sljedeći čvor; prihvaćanje/list ide na next, iza cijelog podstabla.
 void iterative_force(const Tree& tree, const Bodies& bodies, std::size_t target,
-                     const Config& config, Real& ax, Real& ay, Real& az) {
+                     const Config& config, Real& ax, Real& ay, Real& az, bool simd_leaves = false) {
     std::size_t index = 0;
     while (index < tree.nodes.size()) {
         const auto& node = tree.nodes[index];
         if (node.leaf) {
-            leaf_force(node, tree, bodies, target, config, ax, ay, az);
+            // Kraci list od cetiri izvora nema ni puni 128-bitni FP32 vektor;
+            // scalarna putanja izbjegava cijenu pripreme i SIMD redukcije.
+            if (simd_leaves && node.end - node.begin >= 4)
+                leaf_force_simd(node, tree, bodies, target, config, ax, ay, az);
+            else leaf_force(node, tree, bodies, target, config, ax, ay, az);
             index = node.next;
         } else if (accept(node, tree, bodies, target, config.theta)) {
             add_force(bodies, target, node.x, node.y, node.z, node.mass, config, ax, ay, az);
@@ -201,12 +250,13 @@ void iterative_force(const Tree& tree, const Bodies& bodies, std::size_t target,
 
 } // namespace
 
-// Svaki poziv ponovo gradi stablo trenutnih polozaja. Tri izvedbe dijele
+// Svaki poziv ponovo gradi stablo trenutnih polozaja. Sve izvedbe dijele
 // tu gradnju i kriterij otvaranja; razlikuju se obilaskom i raspodjelom ciljeva.
 void barnes_hut(const Bodies& bodies, Acceleration& acceleration, const Config& config,
                 Backend backend, SolverTiming* timing) {
     const auto start = std::chrono::steady_clock::now();
-    const auto tree = build_tree(bodies, config);
+    const bool simd = backend == Backend::bh_simd || backend == Backend::bh_openmp_simd;
+    const auto tree = build_tree(bodies, config, simd);
     const auto built = std::chrono::steady_clock::now();
     if (backend == Backend::bh_sequential) {
         for (std::size_t i = 0; i < bodies.size(); ++i) {
@@ -225,6 +275,20 @@ void barnes_hut(const Bodies& bodies, Acceleration& acceleration, const Config& 
             acceleration.x[i] = ax;
             acceleration.y[i] = ay;
             acceleration.z[i] = az;
+        }
+    } else if (backend == Backend::bh_simd) {
+        for (auto i : tree.order) {
+            Real ax = 0, ay = 0, az = 0;
+            iterative_force(tree, bodies, i, config, ax, ay, az, true);
+            acceleration.x[i] = ax; acceleration.y[i] = ay; acceleration.z[i] = az;
+        }
+    } else if (backend == Backend::bh_openmp_simd) {
+        #pragma omp parallel for schedule(static)
+        for (std::size_t k = 0; k < tree.order.size(); ++k) {
+            const auto i = tree.order[k];
+            Real ax = 0, ay = 0, az = 0;
+            iterative_force(tree, bodies, i, config, ax, ay, az, true);
+            acceleration.x[i] = ax; acceleration.y[i] = ay; acceleration.z[i] = az;
         }
     } else {
         // Stablo je već završeno i sve niti ga samo čitaju. Prostorno bliski

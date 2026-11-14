@@ -51,7 +51,7 @@ Options read_options(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         const std::string key = argv[i];
         if (key == "--help") {
-            std::cout << "nbody_bench --n N --algorithm direct|barnes_hut|all --backend all|sequential|blocked|simd|openmp|openmp_simd|bh_sequential|bh_optimized|bh_openmp\n"
+            std::cout << "nbody_bench --n N --algorithm direct|barnes_hut|all --backend all|sequential|blocked|simd|openmp|openmp_simd|bh_sequential|bh_optimized|bh_openmp|bh_simd|bh_openmp_simd\n"
                       << " --threads P --mode force|simulate --steps K --repeats R --warmup W\n"
                       << " --distribution uniform|clustered --seed S --epsilon E --gravity G --dt H\n"
                       << " --target-block B --source-block B --output file.csv\n"

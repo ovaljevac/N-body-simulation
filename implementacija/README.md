@@ -21,6 +21,8 @@ Ovih pet Direct varijanti podržavaju `float` i `double`, isti 3D model i iste u
 | `bh_sequential` | Rekurzivni obilazak djece, ciljevi izvornim redoslijedom | 1 |
 | `bh_optimized` | Iterativni obilazak bez steka, ciljevi prostornim redoslijedom | 1 |
 | `bh_openmp` | Isti iterativni obilazak, ciljevi podijeljeni OpenMP nitima | Zadani P |
+| `bh_simd` | Iterativni obilazak; SIMD direktnih interakcija u listovima nad prostorno uređenim SoA izvorima | 1 |
+| `bh_openmp_simd` | Isti SIMD listovi uz OpenMP raspodjelu ciljnih tijela | Zadani P |
 
 Barnes-Hut koristi FP32/FP64 i isti integrator. Zaseban modul `vizualizacija/` daje interaktivni 2D prikaz na Windowsu. FMM i GPU nisu implementirani.
 
@@ -28,7 +30,9 @@ Barnes-Hut koristi FP32/FP64 i isti integrator. Zaseban modul `vizualizacija/` d
 
 `src/nbody.h` sadrži strukture i deklaracije, a `src/nbody.cpp` inicijalizaciju, provjeru ulaza, izbor funkcije, referentni proračun i integrator. `main.cpp` vodi benchmark, `tests.cpp` provjerava numeriku, a tri skripte služe buildu i obradi rezultata. Nema template kernela, praznih omotača ni unaprijed dodanih foldera za buduće algoritme.
 
-`src/barnes_hut.cpp` sadrži gradnju octree stabla i tri izvedbe obilaska. Interni čvorovi i funkcije ostaju u tom jednom izvornom fajlu. Svi testovi su objedinjeni u `tests.cpp`, bez posebnog Barnes-Hut testnog programa.
+`src/barnes_hut.cpp` sadrži gradnju octree stabla i pet CPU izvedbi. Interni čvorovi i funkcije ostaju u tom jednom izvornom fajlu. Svi testovi su objedinjeni u `tests.cpp`, bez posebnog Barnes-Hut testnog programa.
+
+BH SIMD vektorizuje sabiranje direktnih interakcija unutar listova. Listovi s manje od četiri izvora ostaju skalarni da izbjegnu trošak SIMD redukcije. Gradnja, kriterij otvaranja i obilazak čvorova ostaju skalarni, uz isti theta i fizički model. Dodatni prostorno uređeni nizovi x/y/z/mass pripremaju se pri svakoj gradnji samo za SIMD izvedbe; taj O(N) posao i alokacije ulaze u `tree_seconds` i ukupno vrijeme. Zato se mjeri cijeli solver, uključujući cijenu pripreme. Serijska `bh_simd` je osnova za izdvajanje ubrzanja nitima u `bh_openmp_simd`.
 
 `vizualizacija/main.cpp` sadrži samo prozor, kontrole i crtanje. Njegov `CMakeLists.txt` pravi zasebni `nbody_viewer.exe`, povezan sa postojećim `nbody_core`. Benchmark i testovi ne zavise od prozora.
 
@@ -72,7 +76,7 @@ Za udaljeni unutrašnji čvor koristi se kriterij `sirina / udaljenost_do_centra
 
 Sve tri verzije grade isto stablo u jednom nizu. Osnovna verzija rekurzivno prati djecu. Optimizovana koristi preorder raspored: poslije otvaranja ide na sljedeći čvor, a poslije prihvatanja ili lista koristi indeks `next`, iza cijelog podstabla. Ne koristi rekurziju niti eksplicitni stek. Ciljeve dodatno obrađuje prostornim redoslijedom radi ponovne upotrebe čvorova u kešu, ali rezultat vraća na izvorni indeks tijela. Optimizacija ne mijenja theta, centar mase ni posjećene izvore; nije obećanje ubrzanja na svakoj veličini.
 
-`bh_openmp` raspoređuje te iste ciljeve sa `schedule(static)`. Niti samo čitaju završeno stablo i upisuju različite elemente ubrzanja. Gradnja je sekvencijalna u sve tri verzije, uključena u ukupno vrijeme, i ponavlja se pri svakom novom računanju sila. Ovo nije paralelna gradnja stabla. Očekivano ponašanje na uobičajenim rasporedima je približno O(N log N), ali theta=0 i degenerisani rasporedi mogu vratiti kvadratni posao.
+`bh_openmp` raspoređuje te iste ciljeve sa `schedule(static)`. Niti samo čitaju završeno stablo i upisuju različite elemente ubrzanja. Gradnja je sekvencijalna u svih pet verzija, uključena u ukupno vrijeme, i ponavlja se pri svakom novom računanju sila. Ovo nije paralelna gradnja stabla. Očekivano ponašanje na uobičajenim rasporedima je približno O(N log N), ali theta=0 i degenerisani rasporedi mogu vratiti kvadratni posao.
 
 Primjeri iz foldera `implementacija/`:
 
@@ -131,7 +135,7 @@ Na Windowsu build skripta pravi i zaseban `build/nbody_viewer.exe`. Prije ponovn
 ./build/nbody_viewer.exe
 ```
 
-Prozor omogućava izbor broja tijela (1..10000), seeda, početnog rasporeda, svih osam CPU izvedbi, broja niti i BH theta parametra. Broj niti je aktivan samo za paralelne izvedbe, a theta samo za Barnes-Hut. Dugme Novi bira nasumičan seed; isti seed i postavke uvijek vraćaju isti početni raspored.
+Prozor omogućava izbor broja tijela (1..10000), seeda, početnog rasporeda, svih deset CPU izvedbi, broja niti i BH theta parametra. Broj niti je aktivan samo za paralelne izvedbe, a theta samo za Barnes-Hut. Dugme Novi bira nasumičan seed; isti seed i postavke uvijek vraćaju isti početni raspored.
 
 Pri otvaranju prozor očita broj fizičkih jezgri preko Windows API-ja i broj logičkih procesora dostupnih OpenMP-u. Unos niti ograničen je na taj dostupni broj. Status prikazuje veličinu stvarno pokrenutog OpenMP tima, provjerenu pri resetu, odnosno jednu nit za sekvencijalne izvedbe. Niti se ne vežu za konkretne jezgre; njihov raspored određuje operativni sistem. Ovo nije mjera procenta opterećenja CPU-a. Ako očitavanje fizičkih jezgri ne uspije, prikazuje se znak `?`.
 
@@ -141,7 +145,7 @@ Početni položaji dolaze iz istog generatora kao u benchmarku, uz z=0 i početn
 
 Prikaz koristi ugrađeni Windows GDI, bez dodatnih grafičkih biblioteka i bez Python zavisnosti. Sve se nalazi u modulu `vizualizacija/`. CMake opcija `-DNBODY_VIEWER=OFF` isključuje taj modul i ostavlja numerički dio, testove i benchmark. FP64 build zasebno pravi `build-double/nbody_viewer.exe`.
 
-Vrijeme u prozoru označava posljednji prosjek računanja koraka, bez crtanja. To je informativna vrijednost, ne zamjena za benchmark sa zagrijavanjem, ponavljanjima i statistikom. Početna stanja u prozoru su ravanska, dok postojeća benchmark skripta zadržava 3D ulaze. Postojećih sedam testnih scenarija ostaje uključeno: izgled animacije ne dokazuje numeričku tačnost.
+Vrijeme u prozoru označava posljednji prosjek računanja koraka, bez crtanja. To je informativna vrijednost, ne zamjena za benchmark sa zagrijavanjem, ponavljanjima i statistikom. Početna stanja u prozoru su ravanska, dok postojeća benchmark skripta zadržava 3D ulaze. Svih osam testnih scenarija ostaje uključeno: izgled animacije ne dokazuje numeričku tačnost.
 
 ## Šta benchmark mjeri
 
@@ -175,11 +179,11 @@ python scripts/defence_report.py results/openmp_2026-11-10
 
 Graf vremena koristi šest stvarno izmjerenih veličina N i sjenčenje minimum–maksimum; obje ose su logaritamske. OpenMP izvedbe imaju isprekidane linije, različite oznake i broj niti u legendi. `defence_report.py` dodatno pravi grafik skaliranja nitima na najvećem N, odnos vremena i greške za theta seriju te `izvjestaj.md` i samostalan `izvjestaj.html` sa ugrađenim slikama. Izvještaj opisuje ovu FP32 seriju sa navedenim parametrima; za drugačiji eksperiment treba prilagoditi i tekst metodologije. Rezultati ostaju u lokalnom ignorisanom folderu `results/`.
 
-`speedup_vs_sequential` poredi sa osnovnom verzijom istog algoritma (`sequential` ili `bh_sequential`). `speedup_vs_matching_serial` za OpenMP koristi `sequential`, za OpenMP+SIMD `simd`, a za BH OpenMP `bh_optimized` pri istom theta. CPU efikasnost je taj drugi odnos podijeljen stvarnim brojem niti. BH ukupno ubrzanje uključuje i sekvencijalnu gradnju. Ako je zadan `--algorithm all`, `speedup_vs_direct` dodatno poredi sa Direct sekvencijalnom verzijom; BH pri tome ima izmjerenu aproksimacijsku grešku. Stari lokalni rezultati ostaju odvojeno.
+`speedup_vs_sequential` poredi sa osnovnom verzijom istog algoritma (`sequential` ili `bh_sequential`). `speedup_vs_matching_serial` za OpenMP koristi `sequential`, za OpenMP+SIMD `simd`, a za BH OpenMP `bh_optimized` i BH OpenMP + SIMD `bh_simd` pri istom theta. CPU efikasnost je taj drugi odnos podijeljen stvarnim brojem niti. BH ukupno ubrzanje uključuje i sekvencijalnu gradnju. Ako je zadan `--algorithm all`, `speedup_vs_direct` dodatno poredi sa Direct sekvencijalnom verzijom; BH pri tome ima izmjerenu aproksimacijsku grešku. Stari lokalni rezultati ostaju odvojeno.
 
 ## Provjera ispravnosti
 
-`tests.cpp` sadrži sedam scenarija: pet zajedničkih i dva za Barnes-Hut. Isti program pokreće se u FP32 i FP64 buildu.
+`tests.cpp` sadrži osam scenarija: pet zajedničkih i tri za Barnes-Hut. Isti program pokreće se u FP32 i FP64 buildu.
 
 | Scenario | Šta se provjerava |
 | --- | --- |
@@ -188,12 +192,13 @@ Graf vremena koristi šest stvarno izmjerenih veličina N i sjenčenje minimum�
 | Jednake pozicije | Za 17 tijela na istom položaju sva ubrzanja moraju ostati nula, bez dijeljenja nulom ili beskonačne podjele stabla. |
 | Referenca i paralelizacija | N=33,257, seed=42, oba rasporeda, blokovi 7/19; rezultat prema Direct FP64 referenci, a paralelne verzije dodatno identično na 1 i 4 niti. |
 | Kratka simulacija | Deset koraka dt=0.001 za 33 tijela; poređenje sve tri koordinate i brzine sa Direct sekvencijalnom putanjom. |
-| BH aproksimacija | N=257, theta=0.5, oba rasporeda; relativna L2 greška ispod 0.01 na ovim skupovima i identični rezultati tri BH izvedbe. |
+| BH aproksimacija | N=257, theta=0.5, oba rasporeda; relativna L2 greška ispod 0.01. Skalarne BH izvedbe identične, SIMD redukcije porede se tolerancijom. |
 | BH maksimalna dubina | Jedno udaljeno i 32 bliska tijela, list kapaciteta 1, dubina 4; podjela staje na granici i nijedno tijelo nije izgubljeno. |
+| BH SIMD listovi | Različite mase, kapaciteti 1/7/8/17/64, dubina 2, theta=0 i 0.5, oba rasporeda; rubovi SIMD vektora, vlastito djelovanje i rezultat na 1/4 niti. |
 
 Zajedničko poređenje i simulacija koriste theta=0, sa tolerancijom 2e-5 u FP32 i 2e-12 u FP64. Poseban BH scenario provjerava nenultu theta. Testovi koriste eksplicitne provjere aktivne i u Release buildu. CTest pokreće ovaj program i još dva kratka testa pokretanja: mjerenje sila i simulaciju sa `--algorithm all`. Dugi kombinatorni testovi i pojedinačni CLI testovi nisu dio ovog skupa; provjere ulaza u programu ostaju uključene.
 
-Performanse se porede odvojenom zajedničkom skriptom `run_cpu_benchmarks.py`, nad istim ulazima i brojem ponavljanja. Sedam scenarija provjerava ispravnost, a nije sedam različitih benchmarka. Kratki testovi nisu garancija dugoročne stabilnosti; jednostrani Barnes-Hut približni proračun ne nameće tačno očuvanje impulsa.
+Performanse se porede odvojenom zajedničkom skriptom `run_cpu_benchmarks.py`, nad istim ulazima i brojem ponavljanja. Osam scenarija provjerava ispravnost, a nije osam različitih benchmarka. Kratki testovi nisu garancija dugoročne stabilnosti; jednostrani Barnes-Hut približni proračun ne nameće tačno očuvanje impulsa.
 
 ## Izvori i vlastiti doprinos
 
