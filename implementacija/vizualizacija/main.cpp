@@ -18,12 +18,13 @@ constexpr double dt = 0.002;
 constexpr int steps_per_frame = 4;
 constexpr int panel_width = 300;
 enum Control { count_id = 101, seed_id, distribution_id, backend_id, threads_id,
-    theta_id, start_id, reset_id, fit_id, random_id, status_id };
+    theta_id, fmm_order_id, start_id, reset_id, fit_id, random_id, status_id };
 constexpr const wchar_t* backend_labels[] = {
     L"Direct - osnovna", L"Direct - blokovska", L"Direct - SIMD",
     L"Direct - OpenMP", L"Direct - OpenMP + SIMD", L"Barnes-Hut - osnovna",
     L"Barnes-Hut - optimizovana", L"Barnes-Hut - OpenMP",
-    L"Barnes-Hut - SIMD", L"Barnes-Hut - OpenMP + SIMD"};
+    L"Barnes-Hut - SIMD", L"Barnes-Hut - OpenMP + SIMD",
+    L"FMM - osnovna", L"FMM - optimizovana", L"FMM - OpenMP"};
 static_assert(std::size(backend_labels) == nbody::backends.size());
 
 // Prozor posjeduje samo svoje stanje i kontrole. Fizika, octree i integrator
@@ -93,6 +94,7 @@ void update_controls(const App& app) {
     const auto backend = selected_backend(app);
     EnableWindow(control(app, threads_id), !app.running && nbody::parallel(backend));
     EnableWindow(control(app, theta_id), !app.running && nbody::barnes_hut_backend(backend));
+    EnableWindow(control(app, fmm_order_id), !app.running && nbody::fmm_backend(backend));
     SetWindowTextW(control(app, start_id), app.running ? L"Pauziraj" : L"Pokreni");
 }
 
@@ -133,6 +135,11 @@ void reset_simulation(App& app) {
         if (used != value.size() || !std::isfinite(theta) || theta < 0 || theta > 1)
             throw std::invalid_argument("Theta mora biti 0..1. Koristite decimalnu tacku.");
         config.theta = nbody::Real(theta);
+    }
+    if (nbody::fmm_backend(backend)) {
+        const auto order = integer(control(app, fmm_order_id));
+        if (order < 1 || order > 6) throw std::invalid_argument("Red razvoja FMM-a mora biti 1..6.");
+        config.fmm_order = std::size_t(order);
     }
     const bool clustered = SendMessageW(control(app, distribution_id), CB_GETCURSEL, 0, 0) == 1;
     auto bodies = nbody::initial_state(std::size_t(count), seed, clustered ? "clustered" : "uniform");
@@ -263,8 +270,8 @@ void create_controls(App& app) {
     child(app, L"STATIC", cpu_info.c_str(), 0, 0, 24, 80, 252, 18);
     const auto thread_label = L"Broj CPU niti (1-" + std::to_wstring(app.logical_processors) + L")";
     const wchar_t* labels[] = {L"Broj tijela (1-10000)", L"Seed pocetnog stanja", L"Pocetni raspored",
-        L"Implementacija", thread_label.c_str(), L"Theta (Barnes-Hut)"};
-    for (int k = 0; k < 6; ++k) child(app, L"STATIC", labels[k], 0, 0, 24, 100 + k * 64, 252, 22);
+        L"Implementacija", thread_label.c_str()};
+    for (int k = 0; k < 5; ++k) child(app, L"STATIC", labels[k], 0, 0, 24, 100 + k * 64, 252, 22);
     child(app, L"EDIT", L"512", ES_NUMBER | WS_TABSTOP, count_id, 24, 122, 252, 30);
     child(app, L"EDIT", L"42", ES_NUMBER | WS_TABSTOP, seed_id, 24, 186, 186, 30);
     child(app, L"BUTTON", L"Novi", WS_TABSTOP, random_id, 218, 186, 58, 30);
@@ -275,7 +282,10 @@ void create_controls(App& app) {
     for (auto label : backend_labels) SendMessageW(backend, CB_ADDSTRING, 0, LPARAM(label));
     SendMessageW(backend, CB_SETCURSEL, 7, 0);
     child(app, L"EDIT", std::to_wstring(std::min(4, app.logical_processors)).c_str(), ES_NUMBER | WS_TABSTOP, threads_id, 24, 378, 252, 30);
-    child(app, L"EDIT", L"0.5", WS_TABSTOP, theta_id, 24, 442, 252, 30);
+    child(app, L"STATIC", L"Theta (Barnes-Hut)", 0, 0, 24, 420, 122, 22);
+    child(app, L"STATIC", L"Red FMM-a (1-6)", 0, 0, 154, 420, 122, 22);
+    child(app, L"EDIT", L"0.5", WS_TABSTOP, theta_id, 24, 442, 122, 30);
+    child(app, L"EDIT", L"4", ES_NUMBER | WS_TABSTOP, fmm_order_id, 154, 442, 122, 30);
     child(app, L"BUTTON", L"Pokreni", BS_DEFPUSHBUTTON | WS_TABSTOP, start_id, 24, 500, 252, 38);
     child(app, L"BUTTON", L"Resetuj", WS_TABSTOP, reset_id, 24, 550, 122, 34);
     child(app, L"BUTTON", L"Uklopi prikaz", WS_TABSTOP, fit_id, 154, 550, 122, 34);
@@ -321,7 +331,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
                 std::random_device random;
                 const auto seed = (std::uint64_t(random()) << 32) | random();
                 SetWindowTextW(control(*app, seed_id), std::to_wstring(seed).c_str());
-            } else if (LOWORD(wparam) >= count_id && LOWORD(wparam) <= theta_id &&
+            } else if (LOWORD(wparam) >= count_id && LOWORD(wparam) <= fmm_order_id &&
                        (HIWORD(wparam) == EN_CHANGE || HIWORD(wparam) == CBN_SELCHANGE)) {
                 app->dirty = true;
                 if (control(*app, start_id)) { update_controls(*app); update_status(*app); }

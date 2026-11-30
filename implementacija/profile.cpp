@@ -53,6 +53,7 @@ int main(int argc, char** argv) {
                 std::cout << "nbody_profile --backend NAME --n N --threads P --seconds S\n"
                           << " --steps K (umjesto trajanja) --distribution uniform|clustered\n"
                           << " --mode force|simulate --theta T --leaf-capacity L\n"
+                          << " --fmm-order 1..6 --fmm-separation S (0 <= S < 1)\n"
                           << "Seed=42, dt=0.001, FP32/FP64 se bira pri build-u.\n";
                 return 0;
             }
@@ -66,15 +67,17 @@ int main(int argc, char** argv) {
                 if (p == 0 || p > 1024) throw std::invalid_argument("Neispravan broj niti");
                 threads = int(p);
             }
-            else if (key == "--seconds" || key == "--theta") {
+            else if (key == "--seconds" || key == "--theta" || key == "--fmm-separation") {
                 std::size_t used{};
                 const double number = std::stod(value, &used);
                 if (used != value.size() || !std::isfinite(number))
                     throw std::invalid_argument("Neispravan realan broj");
                 if (key == "--seconds") duration = number;
-                else config.theta = nbody::Real(number);
+                else if (key == "--theta") config.theta = nbody::Real(number);
+                else config.fmm_separation = nbody::Real(number);
             }
             else if (key == "--leaf-capacity") config.leaf_capacity = integer(value);
+            else if (key == "--fmm-order") config.fmm_order = integer(value);
             else if (key == "--distribution") distribution = value;
             else if (key == "--mode") mode = value;
             else throw std::invalid_argument("Nepoznata opcija " + key);

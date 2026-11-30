@@ -12,7 +12,7 @@ find_package(OpenMP REQUIRED COMPONENTS CXX)
 option(NBODY_NATIVE "Optimize for the build machine (binary is less portable)" OFF)
 option(NBODY_DOUBLE "Use double instead of float throughout the simulation" OFF)
 option(NBODY_VECTOR_REPORT "Emit GCC vectorization diagnostics for SIMD kernel" OFF)
-add_library(nbody_core src/nbody.cpp src/direct.cpp src/simd.cpp src/barnes_hut.cpp)
+add_library(nbody_core src/nbody.cpp src/direct.cpp src/simd.cpp src/barnes_hut.cpp src/fmm.cpp)
 target_link_libraries(nbody_core PUBLIC OpenMP::OpenMP_CXX)
 # OpenMP opcija je potrebna i pri povezivanju prenosivog MinGW build-a.
 target_link_options(nbody_core INTERFACE "SHELL:${OpenMP_CXX_FLAGS}")
@@ -46,7 +46,7 @@ if(NBODY_PROFILE)
 endif()
 include(CTest)
 if(BUILD_TESTING)
-  # Jedan program sadrzi osam scenarija. Dva kratka CLI prolaza provjeravaju
+  # Jedan program sadrzi numericke scenarije. Dva kratka CLI prolaza provjeravaju
   # pokretanje svih algoritama, a ogranicenje vremena hvata i zaglavljenu podjelu.
   add_executable(nbody_tests tests.cpp)
   target_link_libraries(nbody_tests PRIVATE nbody_core)

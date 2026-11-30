@@ -51,11 +51,15 @@ Options read_options(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         const std::string key = argv[i];
         if (key == "--help") {
-            std::cout << "nbody_bench --n N --algorithm direct|barnes_hut|all --backend all|sequential|blocked|simd|openmp|openmp_simd|bh_sequential|bh_optimized|bh_openmp|bh_simd|bh_openmp_simd\n"
+            std::cout << "nbody_bench --n N --algorithm direct|barnes_hut|fmm|all --backend all|NAME\n"
+                      << " Direct: sequential, blocked, simd, openmp, openmp_simd\n"
+                      << " Barnes-Hut: bh_sequential, bh_optimized, bh_openmp, bh_simd, bh_openmp_simd\n"
+                      << " FMM: fmm_sequential, fmm_optimized, fmm_openmp\n"
                       << " --threads P --mode force|simulate --steps K --repeats R --warmup W\n"
                       << " --distribution uniform|clustered --seed S --epsilon E --gravity G --dt H\n"
                       << " --target-block B --source-block B --output file.csv\n"
                       << " --theta T --leaf-capacity L --max-depth D --max-relative-error E\n"
+                      << " --fmm-order 1..6 --fmm-separation S (0 <= S < 1)\n"
                       << "FP64 build: cmake -S . -B build-double -DNBODY_DOUBLE=ON -DCMAKE_BUILD_TYPE=Release\n";
             std::exit(0);
         }
@@ -79,6 +83,8 @@ Options read_options(int argc, char** argv) {
         else if (key == "--target-block") options.config.target_block = read_integer(value);
         else if (key == "--source-block") options.config.source_block = read_integer(value);
         else if (key == "--theta") options.config.theta = nbody::Real(read_number(value));
+        else if (key == "--fmm-order") options.config.fmm_order = read_integer(value);
+        else if (key == "--fmm-separation") options.config.fmm_separation = nbody::Real(read_number(value));
         else if (key == "--leaf-capacity") options.config.leaf_capacity = read_integer(value);
         else if (key == "--max-depth") options.config.max_depth = read_integer(value);
         else if (key == "--max-relative-error") options.max_relative_error = read_number(value);
@@ -97,7 +103,8 @@ Options read_options(int argc, char** argv) {
     if (options.mode != "force" && options.mode != "simulate") {
         throw std::invalid_argument("Režim mora biti force ili simulate");
     }
-    if ((options.algorithm != "direct" && options.algorithm != "barnes_hut" && options.algorithm != "all") ||
+    if ((options.algorithm != "direct" && options.algorithm != "barnes_hut" &&
+         options.algorithm != "fmm" && options.algorithm != "all") ||
         options.max_relative_error <= 0) {
         throw std::invalid_argument("Nepoznat algoritam ili nepozitivna tolerancija greske");
     }
@@ -121,7 +128,8 @@ void run_benchmark(const Options& options, std::ostream& output) {
     output << "backend,precision,mode,distribution,n,threads,requested_threads,seed,gravity,epsilon,dt,steps,repeat,"
            << "total_seconds,seconds_per_step,relative_l2,max_absolute,energy_relative_drift,momentum_absolute_drift,"
            << "checksum,target_block,source_block,compiler,build_type,native,algorithm,theta,leaf_capacity,max_depth,"
-           << "max_relative_error,tree_seconds_per_step,force_seconds_per_step,tree_nodes,tree_depth\n";
+           << "max_relative_error,tree_seconds_per_step,force_seconds_per_step,tree_nodes,tree_depth,"
+           << "fmm_order,fmm_separation,fmm_m2l_pairs,fmm_p2p_pairs\n";
     output << std::setprecision(17);
 
     // Svaka verzija prvo računa sile na istom početnom stanju. Tek nakon
@@ -129,19 +137,21 @@ void run_benchmark(const Options& options, std::ostream& output) {
     for (auto backend : nbody::backends) {
         if (options.backend != "all" && nbody::name(backend) != options.backend) continue;
         const bool bh = nbody::barnes_hut_backend(backend);
+        const bool fmm = nbody::fmm_backend(backend);
+        const std::string_view algorithm = fmm ? "fmm" : bh ? "barnes_hut" : "direct";
         // Eksplicitni backend bira jednu verziju; algorithm filtrira grupni
         // poziv. Stari --backend all i dalje podrazumijevano pokrece samo Direct.
         if (options.backend == "all" && options.algorithm != "all" &&
-            (bh ? "barnes_hut" : "direct") != options.algorithm) continue;
+            algorithm != options.algorithm) continue;
         nbody::Acceleration checked;
         nbody::accelerations(initial, checked, options.config, backend);
         const auto error = nbody::compare(checked, reference);
-        // Direct i BH bez aproksimacije imaju stroge numericke pragove.
-        // Za priblizni BH prag zadaje korisnik, a stvarna greska ostaje u CSV-u.
-        const double allowed_error = bh && options.config.theta > 0 ? options.max_relative_error
+        const bool approximate = (bh && options.config.theta > 0) || (fmm && options.config.fmm_separation > 0);
+        const double allowed_error = approximate ? options.max_relative_error
             : (sizeof(nbody::Real) == 4 ? 1e-4 : 1e-11);
         if (error.relative_l2 > allowed_error) {
-            throw std::runtime_error("Sile se ne slažu sa referencom");
+            throw std::runtime_error(std::string(nbody::name(backend)) + ": L2 greška " +
+                std::to_string(error.relative_l2) + " prelazi " + std::to_string(allowed_error));
         }
 
         for (std::size_t repeat = 0; repeat < options.warmup + options.repeats; ++repeat) {
@@ -152,7 +162,7 @@ void run_benchmark(const Options& options, std::ostream& output) {
             double tree_seconds = 0, force_seconds = 0;
 
             // Početni izlazni nizovi i sila za leapfrog pripremaju se izvan
-            // tajmera. Svaka naredna BH gradnja, uključujući njene alokacije,
+            // tajmera. Svaka naredna gradnja stabla, uključujući njene alokacije,
             // ulazi u vrijeme; force miruje, a simulate pomjera tijela.
             const auto start = std::chrono::steady_clock::now();
             for (std::size_t k = 0; k < options.steps; ++k) {
@@ -192,10 +202,12 @@ void run_benchmark(const Options& options, std::ostream& output) {
                    << error.relative_l2 << ',' << error.max_absolute << ',' << energy_drift << ',' << momentum_drift << ','
                    << checksum << ',' << options.config.target_block << ',' << options.config.source_block << ','
                    << __VERSION__ << ',' << NBODY_BUILD_TYPE << ',' << NBODY_NATIVE_BUILD << ','
-                   << (bh ? "barnes_hut" : "direct") << ',' << options.config.theta << ','
+                   << algorithm << ',' << options.config.theta << ','
                    << options.config.leaf_capacity << ',' << options.config.max_depth << ',' << allowed_error << ','
                    << tree_seconds / options.steps << ',' << force_seconds / options.steps << ','
-                   << timing.tree_nodes << ',' << timing.tree_depth << '\n';
+                   << timing.tree_nodes << ',' << timing.tree_depth << ','
+                   << (fmm ? options.config.fmm_order : 0) << ',' << (fmm ? options.config.fmm_separation : 0) << ','
+                   << timing.fmm_m2l_pairs << ',' << timing.fmm_p2p_pairs << '\n';
         }
     }
 }

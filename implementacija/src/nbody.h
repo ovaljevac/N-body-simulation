@@ -17,14 +17,16 @@ using Real = float;
 #endif
 
 enum class Backend { sequential, blocked, simd, openmp, openmp_simd,
-    bh_sequential, bh_optimized, bh_openmp, bh_simd, bh_openmp_simd };
+    bh_sequential, bh_optimized, bh_openmp, bh_simd, bh_openmp_simd,
+    fmm_sequential, fmm_optimized, fmm_openmp };
 constexpr std::array backends = {Backend::sequential, Backend::blocked,
     Backend::simd, Backend::openmp, Backend::openmp_simd,
     Backend::bh_sequential, Backend::bh_optimized, Backend::bh_openmp,
-    Backend::bh_simd, Backend::bh_openmp_simd};
+    Backend::bh_simd, Backend::bh_openmp_simd,
+    Backend::fmm_sequential, Backend::fmm_optimized, Backend::fmm_openmp};
 
-// Direct koristi velicine blokova, a Barnes-Hut theta i granice podjele.
-// theta=0 otvara sve cvorove; veci theta dopusta vise grupnih aproksimacija.
+// Direct koristi velicine blokova. Hijerarhijske metode dijele granice podjele,
+// ali imaju nezavisne kriterije aproksimacije. Vrijednost 0 iskljucuje aproksimaciju.
 struct Config {
     Real gravity = 1;
     Real epsilon = Real(0.01);
@@ -33,15 +35,19 @@ struct Config {
     Real theta = Real(0.5);
     std::size_t leaf_capacity = 8;
     std::size_t max_depth = 32;
+    std::size_t fmm_order = 4;
+    Real fmm_separation = Real(0.5);
 };
 
-// Za Barnes-Hut odvajamo gradnju stabla od obilaska. Vremena su zidna,
+// Za Barnes-Hut i FMM odvajamo pripremu stabla od racunanja sila. Vremena su zidna,
 // a ukupno vrijeme javnog poziva dodatno uključuje pripremu izlaza i validaciju.
 struct SolverTiming {
     double tree_seconds = 0;
     double force_seconds = 0;
     std::size_t tree_nodes = 0;
     std::size_t tree_depth = 0;
+    std::size_t fmm_m2l_pairs = 0;
+    std::size_t fmm_p2p_pairs = 0;
 };
 
 // Odvojeni nizovi olakšavaju uzastopno čitanje položaja i SIMD obradu.
@@ -74,6 +80,7 @@ std::string_view name(Backend backend);
 Backend parse_backend(std::string_view value);
 bool parallel(Backend backend);
 bool barnes_hut_backend(Backend backend);
+bool fmm_backend(Backend backend);
 void validate(const Bodies& bodies, const Config& config);
 Bodies initial_state(std::size_t count, std::uint64_t seed, std::string_view distribution);
 
@@ -85,6 +92,7 @@ void simd(const Bodies&, Acceleration&, const Config&);
 void openmp(const Bodies&, Acceleration&, const Config&);
 void openmp_simd(const Bodies&, Acceleration&, const Config&);
 void barnes_hut(const Bodies&, Acceleration&, const Config&, Backend, SolverTiming* = nullptr);
+void fmm(const Bodies&, Acceleration&, const Config&, Backend, SolverTiming* = nullptr);
 void accelerations(const Bodies&, Acceleration&, const Config&, Backend, SolverTiming* = nullptr);
 
 Reference reference_forces(const Bodies&, const Config&);

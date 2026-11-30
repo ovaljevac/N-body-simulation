@@ -39,6 +39,7 @@ void known_pair() {
     Config config;
     config.leaf_capacity = 1;
     config.theta = 1; // BH mora otvoriti roditelja koji sadrzi cilj i pri sirokom kriteriju.
+    config.fmm_separation = 0;
     const double factor = 1 / std::pow(1 + double(config.epsilon) * config.epsilon, 1.5);
     for (auto backend : backends) {
         Acceleration a;
@@ -65,7 +66,8 @@ void coincident_positions() {
 // Na istim ulazima provjeravamo FP64 referencu i jednakost paralelnog rezultata.
 void reference_and_threads() {
     Config config;
-    config.theta = 0; // Svi algoritmi tada racunaju bez grupne aproksimacije.
+    config.theta = 0;
+    config.fmm_separation = 0;
     config.target_block = 7;
     config.source_block = 19;
     for (auto distribution : {"uniform", "clustered"}) {
@@ -92,6 +94,7 @@ void reference_and_threads() {
 void short_simulation() {
     Config config;
     config.theta = 0;
+    config.fmm_separation = 0;
     const auto initial = initial_state(33, 42, "uniform");
     auto expected = initial;
     Acceleration reference;
@@ -188,6 +191,66 @@ void bh_simd_leaves() {
     }
 }
 
+void fmm_approximation() {
+    for (auto distribution : {"uniform", "clustered"}) {
+        auto bodies = initial_state(513, 42, distribution);
+        for (std::size_t i = 0; i < bodies.size(); ++i) bodies.mass[i] *= Real(1 + i % 7);
+        for (Real epsilon : {Real(0.01), Real(0.2)}) {
+            Config config;
+            config.epsilon = epsilon;
+            config.gravity = Real(1.7);
+            config.leaf_capacity = 4;
+            config.fmm_separation = Real(0.6);
+            const auto reference = reference_forces(bodies, config);
+            Acceleration low_order, baseline, result;
+            SolverTiming timing;
+            config.fmm_order = 2;
+            accelerations(bodies, low_order, config, Backend::fmm_sequential);
+            config.fmm_order = 6;
+            accelerations(bodies, baseline, config, Backend::fmm_sequential, &timing);
+            const double error = compare(baseline, reference).relative_l2;
+            require(timing.fmm_p2p_pairs > 0 && timing.fmm_m2l_pairs > 0 && timing.tree_depth > 1,
+                "FMM mora koristiti i bliske i udaljene interakcije u stablu");
+            require(error < 0.01 && error < compare(low_order, reference).relative_l2 * 0.5,
+                "FMM red 6 mora poboljsati gresku u odnosu na red 2");
+            accelerations(bodies, result, config, Backend::fmm_optimized);
+            require(same(result, baseline), "FMM cache ne smije promijeniti rezultat");
+            for (int threads : {1, 4}) {
+                omp_set_num_threads(threads);
+                accelerations(bodies, result, config, Backend::fmm_openmp);
+                require(same(result, baseline), "FMM rezultat ne smije zavisiti od broja niti");
+            }
+        }
+    }
+}
+
+void fmm_depth_and_validation() {
+    auto bodies = initial_state(129, 17, "clustered");
+    // Duplikati ostaju valjani izvori u velikom listu na granici dubine.
+    for (std::size_t i = 2; i < bodies.size(); i += 2) {
+        bodies.x[i] = bodies.x[0]; bodies.y[i] = bodies.y[0]; bodies.z[i] = bodies.z[0];
+    }
+    Config config;
+    config.leaf_capacity = 1;
+    config.max_depth = 1;
+    config.fmm_separation = 0;
+    Acceleration a;
+    SolverTiming timing;
+    accelerations(bodies, a, config, Backend::fmm_openmp, &timing);
+    require(timing.tree_depth == 1 && timing.fmm_m2l_pairs == 0,
+        "FMM granica dubine i tacni rezim");
+    require(compare(a, reference_forces(bodies, config)).relative_l2 < tolerance, "FMM veliki list");
+    for (const Config& invalid : {Config{.fmm_order = 0}, Config{.fmm_order = 7}, Config{.fmm_separation = 1}}) {
+        bool rejected = false;
+        try {
+            accelerations(bodies, a, invalid, Backend::fmm_sequential);
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
+        require(rejected, "FMM mora provjeriti red i kriterij razdvajanja");
+    }
+}
+
 int main() {
     try {
         omp_set_dynamic(0);
@@ -200,7 +263,9 @@ int main() {
         bh_approximation();
         bh_depth_limit();
         bh_simd_leaves();
-        std::cout << "PASS: 8 test scenarios (" << (sizeof(Real) == 4 ? "FP32" : "FP64") << ")\n";
+        fmm_approximation();
+        fmm_depth_and_validation();
+        std::cout << "PASS: 10 test scenarios (" << (sizeof(Real) == 4 ? "FP32" : "FP64") << ")\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
