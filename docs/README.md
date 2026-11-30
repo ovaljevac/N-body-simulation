@@ -15,6 +15,8 @@ Preuzeto 1. novembra 2026. Ukupno 13 PDF dokumenata. Originalni dokumenti su sa�
 | [07 FMM optimizacija i skalabilnost](algoritmi/07_FMM_Tuning_OpenMP_SIMD_Yokota_Barba.pdf) | Rio Yokota i Lorena A. Barba: *A Tuned and Scalable Fast Multipole Method as a Preeminent Algorithm for Exascale Systems*. Preprint rada objavljenog 2012; OpenMP, SIMD i analiza skalabilnosti. [Izvor PDF-a](https://arxiv.org/pdf/1106.2176) | 12 |
 | [08 Poređenje N-body algoritama](algoritmi/08_Practical_Comparison_NBody_Algorithms.pdf) | Guy Blelloch i Girija Narlikar: *A Practical Comparison of N-Body Algorithms*, 1997. Barnes–Hut, FMM i PMTA, uz poređenje pri sličnim nivoima greške. [Izvor PDF-a](https://www.cs.cmu.edu/~scandal/papers/dimacs-nbody.pdf) | 16 |
 
+Zajednička gravitaciona formula projekta, izvedba faza P2M–L2P i P2P, numeričke provjere i CPU mjerenja opisani su u [FMM CPU dokumentaciji](algoritmi/FMM-CPU.md).
+
 Tri Yokotina predavanja čine jednu cjelinu. [Stranica kursa](https://www.bu.edu/pasi/courses/12-steps-to-having-a-fast-multipole-method-on-gpus/) i [popis materijala](https://www.bu.edu/pasi/materials/) sadrže i dodatne materijale i link na izvorni kod.
 
 ## Paralelizacija

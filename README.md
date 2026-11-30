@@ -4,11 +4,11 @@ Projekat iz predmeta **Paralelni računarski sistemi**: simulacija gravitacionog
 
 Cilj je odvojeno ispitati **ubrzanje paralelizacijom istog algoritma** i **razlike između algoritama za isti fizički problem**. Uz vrijeme izvršavanja analiziraju se skalabilnost, troškovi pojedinih faza i tačnost aproksimacija.
 
-Implementiran je **CPU dio za Direct N-body i Barnes–Hut**, sa po pet CPU izvedbi. Direct ima sekvencijalnu, blokovsku, SIMD, OpenMP i OpenMP + SIMD varijantu. Barnes–Hut ima osnovni rekurzivni, optimizovani iterativni, OpenMP, SIMD i OpenMP + SIMD proračun. BH SIMD obrađuje direktne interakcije u listovima, a gradnja stabla je sekvencijalna u svih pet verzija. Podržani su FP32/FP64, leapfrog, numerički testovi i CSV mjerenja. Zaseban Windows modul [vizualizacija/](implementacija/vizualizacija/) prikazuje kretanje tijela u ravni XY i koristi isti numerički kod. Sav kod i upute su u [implementacija/](implementacija/), a rezultati se generišu lokalno. FMM i CUDA ostaju plan rada.
+Implementirano je **13 CPU izvedbi**. Direct ima sekvencijalnu, blokovsku, SIMD, OpenMP i OpenMP + SIMD varijantu. Barnes–Hut ima osnovni rekurzivni, optimizovani iterativni, OpenMP, SIMD i OpenMP + SIMD proračun. FMM ima osnovnu, keširanu i OpenMP izvedbu sa svih šest faza i razvojem Plummerovog jezgra. Podržani su FP32/FP64, leapfrog, numerički testovi i CSV mjerenja. Zaseban Windows modul [vizualizacija/](implementacija/vizualizacija/) prikazuje kretanje tijela u ravni XY i koristi iste solvere. Sav kod i upute su u [implementacija/](implementacija/), a rezultati se generišu lokalno. CUDA ostaje u planu projekta.
 
 ## Dokumentacija
 
-Rezultati svih deset CPU izvedbi, funkcije koje troše najviše vremena, OpenMP/SIMD paralelizacija, sistemske funkcije i izmjereni L1/L2/L3 cache pokazatelji objedinjeni su u [PDF izvještaju s VTune screenshotovima](docs/kratka-cpu-analiza/Kratka-CPU-analiza.pdf).
+Rezultati deset Direct i Barnes–Hut CPU izvedbi, funkcije koje troše najviše vremena, OpenMP/SIMD paralelizacija i L1/L2/L3 pokazatelji objedinjeni su u [PDF izvještaju s VTune screenshotovima](docs/kratka-cpu-analiza/Kratka-CPU-analiza.pdf). Izvod koeficijenata Plummerovog jezgra, FMM faze, testovi i mjerenja opisani su u [FMM CPU dokumentaciji](docs/algoritmi/FMM-CPU.md).
 
 Profilisanje ponavlja `implementacija/scripts/profile_windows.ps1`, a benchmark seriju `implementacija/scripts/benchmark_bh_simd.py`. Lokalni buildovi i VTune rezultati isključeni su iz Gita.
 
@@ -79,7 +79,7 @@ OpenMP verzija paralelizuje računanje sila nad izgrađenim stablom, uz poređen
 
 ### 4. Fast Multipole Method
 
-FMM koristi prostorno stablo i koeficijente razvoja za odabrano gravitaciono jezgro. Početna implementacija obrađuje sljedeće faze:
+Implementirani FMM koristi adaptivno octree stablo i Kartezijev Taylorov razvoj omekšanog potencijala. Račun prolazi kroz sljedeće faze:
 
 1. **P2M:** formiranje multipolnog razvoja iz tijela u listu.
 2. **M2M:** prenos i sabiranje multipolnih razvoja od djece prema roditeljima.
@@ -88,9 +88,9 @@ FMM koristi prostorno stablo i koeficijente razvoja za odabrano gravitaciono jez
 5. **L2P:** računanje udaljenog djelovanja na tijela iz lokalnog razvoja.
 6. **P2P:** direktno računanje bliskih djelovanja.
 
-Prvo se provjeravaju pojedinačne faze, zatim kompletno računanje sila. Eksperimenti mijenjaju red razvoja `p` i kapacitet lista, uz praćenje greške i vremena.
+Parametar `--fmm-order` bira red ubrzanja `p` od 1 do 6. Parametar `--fmm-separation` određuje kada dvije ćelije mogu koristiti M2L. Zadane vrijednosti su 4 i 0.5. Pri razdvajanju 0, sve interakcije računaju se direktno.
 
-Optimizovana CPU verzija ponovo koristi operatore koji zavise samo od relativnog rasporeda ćelija i zajedničkih parametara. OpenMP obrađuje nezavisne ciljne ćelije, uz sinhronizaciju između zavisnih nivoa i faza. Više niti ne smije nekontrolisano ažurirati iste koeficijente.
+Optimizovana CPU verzija kešira koeficijente jezgra za ponovljene pomake centara. OpenMP obrađuje nezavisne ciljne ćelije i listove, uz sinhronizaciju između zavisnih nivoa i faza.
 
 Za početnu hibridnu CUDA verziju CPU priprema stablo, liste interakcija i operatore, a GPU izvršava računski zahtjevne **P2P i M2L** faze. Ostale faze prenose se na GPU nakon provjere ispravnosti i profilisanja. U rezultatima se navodi tačna podjela rada između CPU-a i GPU-a.
 
@@ -143,8 +143,10 @@ cd implementacija
 # Isti kod u FP64 preciznosti, bez template-a u implementaciji:
 ./scripts/build_windows.ps1 -Native -DoublePrecision
 ./build-double/nbody_bench.exe --n 128 --mode simulate --steps 100
-# Sve tri Barnes-Hut CPU verzije, sa istim parametrom aproksimacije:
+# Sve Barnes-Hut CPU verzije sa istim parametrom aproksimacije:
 ./build/nbody_bench.exe --algorithm barnes_hut --n 4096 --theta 0.5 --threads 4
+# Sve tri FMM CPU verzije sa istim redom razvoja:
+./build/nbody_bench.exe --algorithm fmm --n 2048 --fmm-order 4 --fmm-separation 0.5 --threads 4
 # Zaseban interaktivni 2D prozor (Windows):
 ./build/nbody_viewer.exe
 ```
