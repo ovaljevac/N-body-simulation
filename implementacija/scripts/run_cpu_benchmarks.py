@@ -50,7 +50,7 @@ def main():
     parallel_backends = {
         'direct': ['openmp', 'openmp_simd'],
         'barnes_hut': ['bh_openmp', 'bh_openmp_simd'],
-        'fmm': ['fmm_openmp'],
+        'fmm': ['fmm_openmp', 'fmm_openmp_simd'],
     }
     algorithms = parallel_backends if args.algorithm == ['all'] else args.algorithm
     for algorithm in algorithms:
@@ -105,7 +105,8 @@ def main():
         # Ubrzanje nitima poredimo sa odgovarajucom serijskom petljom.
         # BH koristi isti theta i ukljucuje gradnju stabla u oba vremena.
         serial_backend = {'openmp': 'sequential', 'openmp_simd': 'simd', 'bh_openmp': 'bh_optimized',
-                          'bh_openmp_simd': 'bh_simd', 'fmm_openmp': 'fmm_optimized'}.get(backend, backend)
+                          'bh_openmp_simd': 'bh_simd', 'fmm_openmp': 'fmm_optimized',
+                          'fmm_openmp_simd': 'fmm_simd'}.get(backend, backend)
         matching_serial = medians[(*scenario, serial_backend, '1')]
         speedup = matching_serial / median
         direct = medians.get(('direct', '0.5', '0', '0', n, distribution, 'sequential', '1'))
@@ -122,7 +123,8 @@ def main():
                             max_relative_l2=max(float(r['relative_l2']) for r in rows),
                             fmm_order=order, fmm_separation=separation,
                             fmm_m2l_pairs=rows[0].get('fmm_m2l_pairs', '0'),
-                            fmm_p2p_pairs=rows[0].get('fmm_p2p_pairs', '0')))
+                            fmm_p2p_pairs=rows[0].get('fmm_p2p_pairs', '0'),
+                            median_fmm_m2l_seconds=statistics.median(float(r.get('fmm_m2l_seconds_per_step', '0')) for r in rows)))
     with (args.out / 'summary.csv').open('w', newline='', encoding='utf-8') as stream:
         writer = csv.DictWriter(stream, fieldnames=list(summary[0]))
         writer.writeheader()
@@ -130,7 +132,7 @@ def main():
     metadata = dict(platform=platform.platform(), processor=platform.processor(),
                     processor_identifier=os.environ.get('PROCESSOR_IDENTIFIER'),
                     logical_cpus=os.cpu_count(), executable=str(exe), commands=commands,
-                    note='OpenMP/sequential, OpenMP+SIMD/simd, bh_openmp/bh_optimized, bh_openmp_simd/bh_simd, fmm_openmp/fmm_optimized. Ukupna vremena ukljucuju gradnju stabla i pripremu interakcija ili SIMD izvora.')
+                    note='OpenMP/sequential, OpenMP+SIMD/simd, bh_openmp/bh_optimized, bh_openmp_simd/bh_simd, fmm_openmp/fmm_optimized, fmm_openmp_simd/fmm_simd. Ukupna vremena ukljucuju pripremu.')
     (args.out / 'metadata.json').write_text(json.dumps(metadata, indent=2), encoding='utf-8')
     print(f'Saved {len(observations)} observations and {len(summary)} summaries to {args.out}')
 

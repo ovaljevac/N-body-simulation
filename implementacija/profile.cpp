@@ -93,7 +93,7 @@ int main(int argc, char** argv) {
         nbody::Acceleration acceleration;
         nbody::accelerations(bodies, acceleration, config, backend);
         nbody::SolverTiming timing;
-        double tree = 0, force = 0;
+        double tree = 0, force = 0, fmm_m2l = 0;
         std::size_t iterations = 0;
         const double cpu_start = cpu_seconds();
         const auto start = std::chrono::steady_clock::now();
@@ -103,6 +103,7 @@ int main(int argc, char** argv) {
             else nbody::step(bodies, acceleration, config, backend, 0.001, &timing);
             tree += timing.tree_seconds;
             force += timing.force_seconds;
+            fmm_m2l += timing.fmm_m2l_seconds;
             ++iterations;
             elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         } while (steps ? iterations < steps : elapsed < duration);
@@ -113,11 +114,12 @@ int main(int argc, char** argv) {
                 !std::isfinite(acceleration.z[i])) throw std::runtime_error("Nekonacno ubrzanje");
             checksum += double(i + 1) * (double(acceleration.x[i]) + acceleration.y[i] + acceleration.z[i]);
         }
-        std::cout << "backend,n,threads,distribution,mode,iterations,wall_seconds,cpu_seconds,average_active_cores,seconds_per_step,tree_seconds_per_step,force_seconds_per_step,checksum\n"
+        std::cout << "backend,n,threads,distribution,mode,iterations,wall_seconds,cpu_seconds,average_active_cores,seconds_per_step,tree_seconds_per_step,force_seconds_per_step,checksum,fmm_m2l_seconds_per_step\n"
                   << std::setprecision(17) << nbody::name(backend) << ',' << n << ','
                   << (nbody::parallel(backend) ? actual_threads : 1) << ',' << distribution << ',' << mode << ','
                   << iterations << ',' << elapsed << ',' << cpu << ',' << cpu / elapsed << ','
-                  << elapsed / iterations << ',' << tree / iterations << ',' << force / iterations << ',' << checksum << '\n';
+                  << elapsed / iterations << ',' << tree / iterations << ',' << force / iterations << ',' << checksum
+                  << ',' << fmm_m2l / iterations << '\n';
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "Greska: " << error.what() << '\n';

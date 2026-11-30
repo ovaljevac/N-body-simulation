@@ -24,7 +24,8 @@ constexpr const wchar_t* backend_labels[] = {
     L"Direct - OpenMP", L"Direct - OpenMP + SIMD", L"Barnes-Hut - osnovna",
     L"Barnes-Hut - optimizovana", L"Barnes-Hut - OpenMP",
     L"Barnes-Hut - SIMD", L"Barnes-Hut - OpenMP + SIMD",
-    L"FMM - osnovna", L"FMM - optimizovana", L"FMM - OpenMP"};
+    L"FMM - osnovna", L"FMM - optimizovana", L"FMM - OpenMP",
+    L"FMM - SIMD", L"FMM - OpenMP + SIMD"};
 static_assert(std::size(backend_labels) == nbody::backends.size());
 
 // Prozor posjeduje samo svoje stanje i kontrole. Fizika, octree i integrator

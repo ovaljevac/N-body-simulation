@@ -25,6 +25,8 @@ std::string_view name(Backend backend) {
     case Backend::fmm_sequential: return "fmm_sequential";
     case Backend::fmm_optimized: return "fmm_optimized";
     case Backend::fmm_openmp: return "fmm_openmp";
+    case Backend::fmm_simd: return "fmm_simd";
+    case Backend::fmm_openmp_simd: return "fmm_openmp_simd";
     }
     throw std::invalid_argument("Nepoznata verzija algoritma");
 }
@@ -38,7 +40,7 @@ Backend parse_backend(std::string_view value) {
 
 bool parallel(Backend backend) {
     return backend == Backend::openmp || backend == Backend::openmp_simd || backend == Backend::bh_openmp
-        || backend == Backend::bh_openmp_simd || backend == Backend::fmm_openmp;
+        || backend == Backend::bh_openmp_simd || backend == Backend::fmm_openmp || backend == Backend::fmm_openmp_simd;
 }
 
 bool barnes_hut_backend(Backend backend) {
@@ -47,7 +49,8 @@ bool barnes_hut_backend(Backend backend) {
 }
 
 bool fmm_backend(Backend backend) {
-    return backend == Backend::fmm_sequential || backend == Backend::fmm_optimized || backend == Backend::fmm_openmp;
+    return backend == Backend::fmm_sequential || backend == Backend::fmm_optimized || backend == Backend::fmm_openmp
+        || backend == Backend::fmm_simd || backend == Backend::fmm_openmp_simd;
 }
 
 void validate(const Bodies& bodies, const Config& config) {
@@ -123,7 +126,9 @@ void accelerations(const Bodies& bodies, Acceleration& acceleration,
     case Backend::bh_openmp_simd: barnes_hut(bodies, acceleration, config, backend, timing); break;
     case Backend::fmm_sequential:
     case Backend::fmm_optimized:
-    case Backend::fmm_openmp: fmm(bodies, acceleration, config, backend, timing); break;
+    case Backend::fmm_openmp:
+    case Backend::fmm_simd:
+    case Backend::fmm_openmp_simd: fmm(bodies, acceleration, config, backend, timing); break;
     default: throw std::invalid_argument("Nepoznata verzija algoritma");
     }
 }

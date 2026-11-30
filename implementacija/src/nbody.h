@@ -18,12 +18,13 @@ using Real = float;
 
 enum class Backend { sequential, blocked, simd, openmp, openmp_simd,
     bh_sequential, bh_optimized, bh_openmp, bh_simd, bh_openmp_simd,
-    fmm_sequential, fmm_optimized, fmm_openmp };
+    fmm_sequential, fmm_optimized, fmm_openmp, fmm_simd, fmm_openmp_simd };
 constexpr std::array backends = {Backend::sequential, Backend::blocked,
     Backend::simd, Backend::openmp, Backend::openmp_simd,
     Backend::bh_sequential, Backend::bh_optimized, Backend::bh_openmp,
     Backend::bh_simd, Backend::bh_openmp_simd,
-    Backend::fmm_sequential, Backend::fmm_optimized, Backend::fmm_openmp};
+    Backend::fmm_sequential, Backend::fmm_optimized, Backend::fmm_openmp,
+    Backend::fmm_simd, Backend::fmm_openmp_simd};
 
 // Direct koristi velicine blokova. Hijerarhijske metode dijele granice podjele,
 // ali imaju nezavisne kriterije aproksimacije. Vrijednost 0 iskljucuje aproksimaciju.
@@ -48,6 +49,7 @@ struct SolverTiming {
     std::size_t tree_depth = 0;
     std::size_t fmm_m2l_pairs = 0;
     std::size_t fmm_p2p_pairs = 0;
+    double fmm_m2l_seconds = 0;
 };
 
 // Odvojeni nizovi olakšavaju uzastopno čitanje položaja i SIMD obradu.

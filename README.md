@@ -4,7 +4,7 @@ Projekat iz predmeta **Paralelni računarski sistemi**: simulacija gravitacionog
 
 Cilj je odvojeno ispitati **ubrzanje paralelizacijom istog algoritma** i **razlike između algoritama za isti fizički problem**. Uz vrijeme izvršavanja analiziraju se skalabilnost, troškovi pojedinih faza i tačnost aproksimacija.
 
-Implementirano je **13 CPU izvedbi**. Direct ima sekvencijalnu, blokovsku, SIMD, OpenMP i OpenMP + SIMD varijantu. Barnes–Hut ima osnovni rekurzivni, optimizovani iterativni, OpenMP, SIMD i OpenMP + SIMD proračun. FMM ima osnovnu, keširanu i OpenMP izvedbu sa svih šest faza i razvojem Plummerovog jezgra. Podržani su FP32/FP64, leapfrog, numerički testovi i CSV mjerenja. Zaseban Windows modul [vizualizacija/](implementacija/vizualizacija/) prikazuje kretanje tijela u ravni XY i koristi iste solvere. Sav kod i upute su u [implementacija/](implementacija/), a rezultati se generišu lokalno. CUDA ostaje u planu projekta.
+Implementirano je **15 CPU izvedbi**. Direct ima sekvencijalnu, blokovsku, SIMD, OpenMP i OpenMP + SIMD varijantu. Barnes–Hut ima osnovni rekurzivni, optimizovani iterativni, OpenMP, SIMD i OpenMP + SIMD proračun. FMM ima osnovnu, keširanu, OpenMP, SIMD i OpenMP + SIMD izvedbu sa svih šest faza i razvojem Plummerovog jezgra. Podržani su FP32/FP64, leapfrog, numerički testovi i CSV mjerenja. Zaseban Windows modul [vizualizacija/](implementacija/vizualizacija/) prikazuje kretanje tijela u ravni XY i koristi iste solvere. Sav kod i upute su u [implementacija/](implementacija/), a rezultati se generišu lokalno. CUDA ostaje u planu projekta.
 
 ## Dokumentacija
 
@@ -145,7 +145,7 @@ cd implementacija
 ./build-double/nbody_bench.exe --n 128 --mode simulate --steps 100
 # Sve Barnes-Hut CPU verzije sa istim parametrom aproksimacije:
 ./build/nbody_bench.exe --algorithm barnes_hut --n 4096 --theta 0.5 --threads 4
-# Sve tri FMM CPU verzije sa istim redom razvoja:
+# Sve FMM CPU verzije sa istim redom razvoja:
 ./build/nbody_bench.exe --algorithm fmm --n 2048 --fmm-order 4 --fmm-separation 0.5 --threads 4
 # Zaseban interaktivni 2D prozor (Windows):
 ./build/nbody_viewer.exe

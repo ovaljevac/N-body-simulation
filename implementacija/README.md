@@ -29,6 +29,8 @@ Ovih pet Direct varijanti podržavaju `float` i `double`, isti 3D model i iste u
 | `fmm_sequential` | Svih šest faza sa računom koeficijenata pri svakom M2L prenosu | 1 |
 | `fmm_optimized` | Keširanje M2L koeficijenata za jednake pomake centara | 1 |
 | `fmm_openmp` | Isti keš po niti i podjela računskih faza po ćelijama i nivoima | Zadani P |
+| `fmm_simd` | Isti keš i SIMD direktnih interakcija u listovima | 1 |
+| `fmm_openmp_simd` | SIMD obrade listova uz OpenMP podjelu računskih faza | Zadani P |
 
 Sva tri algoritma podržavaju FP32/FP64 izlaz i isti integrator. FMM momente, koeficijente i sabiranja računa u `double`. Windows modul `vizualizacija/` daje interaktivni 2D prikaz. GPU verzije su planirane.
 
@@ -117,7 +119,7 @@ python scripts/run_cpu_benchmarks.py --exe build/nbody_bench.exe --algorithm fmm
 python scripts/plot_cpu_results.py results/fmm-order/summary.csv
 ```
 
-FMM u CSV zapisuje red, kriterij razdvajanja i broj bliskih i udaljenih parova ćelija. Priprema stabla i lista je u `tree_seconds_per_step`. Računske faze su u `force_seconds_per_step`. Za aproksimaciju se primjenjuje `--max-relative-error`. Serija grupiše mjerenja po redu i kriteriju, a ubrzanje `fmm_openmp` nitima računa prema `fmm_optimized` pri istim parametrima. Izvod, faze i rezultate pogledajte u [FMM CPU dokumentaciji](../docs/algoritmi/FMM-CPU.md).
+FMM u CSV zapisuje red, kriterij razdvajanja i broj bliskih i udaljenih parova ćelija. Priprema stabla, lista i SIMD izvora je u `tree_seconds_per_step`. Računske faze su u `force_seconds_per_step`, a `fmm_m2l_seconds_per_step` posebno mjeri M2L. Za aproksimaciju se primjenjuje `--max-relative-error`. Serija grupiše mjerenja po redu i kriteriju. Za `fmm_openmp` serijska osnova je `fmm_optimized`, a za `fmm_openmp_simd` je `fmm_simd`. Izvod, faze i rezultate pogledajte u [FMM CPU dokumentaciji](../docs/algoritmi/FMM-CPU.md).
 
 ## Leapfrog integracija
 
@@ -156,7 +158,7 @@ Na Windowsu build skripta pravi i zaseban `build/nbody_viewer.exe`. Prije ponovn
 ./build/nbody_viewer.exe
 ```
 
-Prozor omogućava izbor broja tijela (1..10000), seeda, početnog rasporeda, svih 13 CPU izvedbi i broja niti. Kriterij theta dostupan je za Barnes–Hut, a red razvoja za FMM. Prikaz koristi FMM kriterij razdvajanja 0.5. Dugme Novi bira nasumičan seed. Isti seed i postavke uvijek vraćaju isti početni raspored.
+Prozor omogućava izbor broja tijela (1..10000), seeda, početnog rasporeda, svih 15 CPU izvedbi i broja niti. Kriterij theta dostupan je za Barnes–Hut, a red razvoja za FMM. Prikaz koristi FMM kriterij razdvajanja 0.5 i kapacitet lista 8. Dugme Novi bira nasumičan seed. Isti seed i postavke uvijek vraćaju isti početni raspored.
 
 Pri otvaranju prozor očita broj fizičkih jezgri preko Windows API-ja i broj logičkih procesora dostupnih OpenMP-u. Unos niti ograničen je na taj dostupni broj. Status prikazuje veličinu stvarno pokrenutog OpenMP tima, provjerenu pri resetu, odnosno jednu nit za sekvencijalne izvedbe. Niti se ne vežu za konkretne jezgre; njihov raspored određuje operativni sistem. Ovo nije mjera procenta opterećenja CPU-a. Ako očitavanje fizičkih jezgri ne uspije, prikazuje se znak `?`.
 
@@ -216,7 +218,7 @@ Graf vremena koristi šest stvarno izmjerenih veličina N i sjenčenje minimum�
 | BH aproksimacija | N=257, theta=0.5, oba rasporeda; relativna L2 greška ispod 0.01. Skalarne BH izvedbe identične, SIMD redukcije porede se tolerancijom. |
 | BH maksimalna dubina | Jedno udaljeno i 32 bliska tijela, list kapaciteta 1, dubina 4; podjela staje na granici i nijedno tijelo nije izgubljeno. |
 | BH SIMD listovi | Različite mase, kapaciteti 1/7/8/17/64, dubina 2, theta=0 i 0.5, oba rasporeda; rubovi SIMD vektora, vlastito djelovanje i rezultat na 1/4 niti. |
-| FMM aproksimacija | N=513, oba rasporeda, nejednake mase, dva epsilona. Aktivni M2L i P2P, manja L2 greška za red 6 nego za red 2, jednak rezultat tri izvedbe na 1/4 niti. |
+| FMM aproksimacija | N=513, oba rasporeda, nejednake mase, dva epsilona, aktivni M2L i P2P. Red 6 smanjuje L2 grešku. SIMD odgovara skalarnoj aproksimaciji do tolerancije, a broj niti daje isti rezultat unutar svake varijante. |
 | FMM granice | Dubina 1, duplikati, tačan režim i odbijanje parametara izvan dozvoljenih raspona. |
 
 Zajedničko poređenje i simulacija koriste theta=0 i FMM razdvajanje 0, sa tolerancijom 2e-5 u FP32 i 2e-12 u FP64. Posebni scenariji provjeravaju aproksimacije. CTest pokreće numeričke scenarije, mjerenje sila i kratku simulaciju sa `--algorithm all`.

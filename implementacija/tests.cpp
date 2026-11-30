@@ -215,10 +215,20 @@ void fmm_approximation() {
                 "FMM red 6 mora poboljsati gresku u odnosu na red 2");
             accelerations(bodies, result, config, Backend::fmm_optimized);
             require(same(result, baseline), "FMM cache ne smije promijeniti rezultat");
+            Reference expected;
+            expected.x.assign(baseline.x.begin(), baseline.x.end());
+            expected.y.assign(baseline.y.begin(), baseline.y.end());
+            expected.z.assign(baseline.z.begin(), baseline.z.end());
+            Acceleration vectorized;
+            accelerations(bodies, vectorized, config, Backend::fmm_simd);
+            require(compare(vectorized, expected).relative_l2 < tolerance,
+                "FMM SIMD mora zadrzati izabranu aproksimaciju");
             for (int threads : {1, 4}) {
                 omp_set_num_threads(threads);
                 accelerations(bodies, result, config, Backend::fmm_openmp);
                 require(same(result, baseline), "FMM rezultat ne smije zavisiti od broja niti");
+                accelerations(bodies, result, config, Backend::fmm_openmp_simd);
+                require(same(result, vectorized), "FMM SIMD rezultat ne smije zavisiti od broja niti");
             }
         }
     }

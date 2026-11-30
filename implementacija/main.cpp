@@ -54,7 +54,7 @@ Options read_options(int argc, char** argv) {
             std::cout << "nbody_bench --n N --algorithm direct|barnes_hut|fmm|all --backend all|NAME\n"
                       << " Direct: sequential, blocked, simd, openmp, openmp_simd\n"
                       << " Barnes-Hut: bh_sequential, bh_optimized, bh_openmp, bh_simd, bh_openmp_simd\n"
-                      << " FMM: fmm_sequential, fmm_optimized, fmm_openmp\n"
+                      << " FMM: fmm_sequential, fmm_optimized, fmm_openmp, fmm_simd, fmm_openmp_simd\n"
                       << " --threads P --mode force|simulate --steps K --repeats R --warmup W\n"
                       << " --distribution uniform|clustered --seed S --epsilon E --gravity G --dt H\n"
                       << " --target-block B --source-block B --output file.csv\n"
@@ -129,7 +129,7 @@ void run_benchmark(const Options& options, std::ostream& output) {
            << "total_seconds,seconds_per_step,relative_l2,max_absolute,energy_relative_drift,momentum_absolute_drift,"
            << "checksum,target_block,source_block,compiler,build_type,native,algorithm,theta,leaf_capacity,max_depth,"
            << "max_relative_error,tree_seconds_per_step,force_seconds_per_step,tree_nodes,tree_depth,"
-           << "fmm_order,fmm_separation,fmm_m2l_pairs,fmm_p2p_pairs\n";
+           << "fmm_order,fmm_separation,fmm_m2l_pairs,fmm_p2p_pairs,fmm_m2l_seconds_per_step\n";
     output << std::setprecision(17);
 
     // Svaka verzija prvo računa sile na istom početnom stanju. Tek nakon
@@ -159,7 +159,7 @@ void run_benchmark(const Options& options, std::ostream& output) {
             nbody::Acceleration acceleration;
             nbody::accelerations(bodies, acceleration, options.config, backend);
             nbody::SolverTiming timing;
-            double tree_seconds = 0, force_seconds = 0;
+            double tree_seconds = 0, force_seconds = 0, fmm_m2l_seconds = 0;
 
             // Početni izlazni nizovi i sila za leapfrog pripremaju se izvan
             // tajmera. Svaka naredna gradnja stabla, uključujući njene alokacije,
@@ -173,6 +173,7 @@ void run_benchmark(const Options& options, std::ostream& output) {
                 }
                 tree_seconds += timing.tree_seconds;
                 force_seconds += timing.force_seconds;
+                fmm_m2l_seconds += timing.fmm_m2l_seconds;
             }
             const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
             if (repeat < options.warmup) continue;
@@ -207,7 +208,8 @@ void run_benchmark(const Options& options, std::ostream& output) {
                    << tree_seconds / options.steps << ',' << force_seconds / options.steps << ','
                    << timing.tree_nodes << ',' << timing.tree_depth << ','
                    << (fmm ? options.config.fmm_order : 0) << ',' << (fmm ? options.config.fmm_separation : 0) << ','
-                   << timing.fmm_m2l_pairs << ',' << timing.fmm_p2p_pairs << '\n';
+                   << timing.fmm_m2l_pairs << ',' << timing.fmm_p2p_pairs << ','
+                   << fmm_m2l_seconds / options.steps << '\n';
         }
     }
 }

@@ -38,13 +38,17 @@ Za `p = --fmm-order` računaju se članovi potencijala ukupnog stepena do `p+1`.
 | L2P | U listu evaluira gradijent lokalnog polinoma u položaju tijela i dijeli ga poluširinom lista radi prelaska na fizičke koordinate. |
 | P2P | Dodaje tačna bliska djelovanja. Konačno ubrzanje se množi sa `G` i upisuje u izvorni poredak tijela. |
 
-## Tri CPU izvedbe
+## CPU izvedbe
 
 | Backend | Rad |
 | --- | --- |
 | `fmm_sequential` | Sve faze na jednoj niti. Generiše Taylorove koeficijente jezgra za svaki prihvaćeni par pri M2L. |
 | `fmm_optimized` | Ponovo koristi koeficijente za isti vektor pomaka centara. Ograničeni keš ima 64 slota po niti i traje jednu evaluaciju. Epsilon i red fiksni su unutar poziva. Omjeri poluširina se i dalje računaju za konkretan par. |
 | `fmm_openmp` | Isti keš po niti. P2M/M2M prolaze nivoe odozdo prema gore, M2L paralelizuje po ciljnoj ćeliji, L2L prolazi nivoe odozgo prema dolje, a L2P/P2P obrađuju ciljne listove. |
+| `fmm_simd` | Keširana serijska izvedba sa SIMD računanjem bliskih P2P interakcija. |
+| `fmm_openmp_simd` | Podjela rada iz `fmm_openmp` uz isti SIMD P2P kernel kao u `fmm_simd`. |
+
+SIMD kernel čita `double` SoA nizove u prostornom redoslijedu. Ako je cilj u izvornom rasponu, petlja prolazi dijelove prije i poslije ciljnog indeksa. Izvorni rasponi sa manje od četiri tijela obrađuju se skalarno. P2P koristi istu formulu, uz redoslijed sabiranja koji zavisi od SIMD redukcije. M2L i kriterij prihvatanja jednaki su kao u skalarnoj izvedbi, a cijena pakovanja izvora ulazi u mjerenu pripremu.
 
 Gradnja stabla i lista interakcija je sekvencijalna. Implicitne OpenMP barijere odvajaju nivoe i faze. Svaka radna jedinica upisuje samo koeficijente ili ubrzanja svog cilja i sabira doprinose istim redoslijedom. To izbjegava zajedničke redukcije i omogućava iste rezultate pri različitom broju niti. Keš je naročito koristan kada se ponavljaju pomaci ćelija iste veličine. Njegova korist zavisi od rasporeda, reda razvoja i broja pogodaka.
 
@@ -68,7 +72,7 @@ Grafikoni prikazuju vrijeme u zavisnosti od broja tijela u seriji skaliranja i u
 
 Zadani parametri su `p=4`, `s=0.5`, kapacitet lista 8 i maksimalna dubina 32. Na zajedničkom benchmarku `tree_seconds_per_step` uključuje stablo i liste interakcija, a `force_seconds_per_step` uključuje svih šest računskih faza i pripremu njihovih koeficijenata. `fmm_m2l_pairs` i `fmm_p2p_pairs` su brojevi uređenih parova ćelija odnosno izvornih raspona u posljednjoj force evaluaciji. Broj pojedinačnih P2P interakcija zavisi i od broja tijela u svakom obrađenom rasponu.
 
-Testovi koriste Direct FP64 referencu na zamrznutom stanju. Egzaktni režim provjeravaju analitički par, duplikati, dubina i kratka simulacija. Aproksimacija se provjerava na uniformnoj i klasterisanoj raspodjeli sa 513 tijela, nejednakim masama, dva epsilona i različitim redovima razvoja. Red 6 mora smanjiti grešku reda 2 barem dvostruko i dati manje od 1% relativne L2 greške na tim ulazima. Keširana izvedba i OpenMP s jednom i četiri niti provjeravaju se na tačnu jednakost s osnovnom izvedbom.
+Testovi koriste Direct FP64 referencu na zamrznutom stanju. Egzaktni režim provjeravaju analitički par, duplikati, dubina i kratka simulacija. Aproksimacija se provjerava na uniformnoj i klasterisanoj raspodjeli sa 513 tijela, nejednakim masama, dva epsilona i različitim redovima razvoja. Red 6 mora smanjiti grešku reda 2 barem dvostruko i dati manje od 1% relativne L2 greške na tim ulazima. Keširana skalarna izvedba i njen OpenMP par provjeravaju se na tačnu jednakost s osnovnom izvedbom. SIMD se poredi sa skalarnom aproksimacijom do numeričke tolerancije, a serijski SIMD i OpenMP + SIMD moraju dati isti rezultat na jednoj i četiri niti.
 
 Izolovani profilerski program može se graditi opcijom `-DNBODY_PROFILE=ON`. Primjer sa četiri niti i redom `p=4`
 
@@ -124,6 +128,45 @@ foreach ($cap in 32,64) {
         ./build/nbody_bench.exe --backend fmm_openmp --n 8192 --threads 4 --distribution $dist --leaf-capacity $cap --repeats 5 --steps 3 --output "results/fmm-leaf/$dist-$cap.csv"
     }
 }
+```
+
+### OpenMP + SIMD i trošak M2L
+
+Dodatno mjerenje koristi isti Ryzen 5 5600H i GCC 15.2.0, uz Release build sa `NBODY_NATIVE=ON` i FP32 ulazom. Svi redovi koriste četiri niti, uniformni 3D ulaz i seed 42. FMM koristi `p=4`, `s=0.5` i kapacitet lista 32, a Barnes–Hut koristi `theta=0.5` i kapacitet 8. Tabela daje medijanu pet ponavljanja od po četiri force evaluacije.
+
+| N | Izvedba | ms/evaluacija | M2L, ms | Relativna L2 greška, % |
+| ---: | --- | ---: | ---: | ---: |
+| 512 | Direct OpenMP + SIMD | 0,19 | — | 0,000011 |
+| 512 | Barnes–Hut OpenMP + SIMD | 0,72 | — | 0,21377 |
+| 512 | FMM OpenMP | 2,35 | 0,92 | 0,01456 |
+| 512 | FMM OpenMP + SIMD | 2,04 | 0,83 | 0,01456 |
+| 8.192 | Direct OpenMP + SIMD | 14,87 | — | 0,000016 |
+| 8.192 | Barnes–Hut OpenMP + SIMD | 23,96 | — | 0,18170 |
+| 8.192 | FMM OpenMP | 70,34 | 29,57 | 0,00930 |
+| 8.192 | FMM OpenMP + SIMD | 53,20 | 33,20 | 0,00930 |
+
+Na 8.192 tijela SIMD je skratio ukupno FMM vrijeme za oko 24%. M2L je u SIMD izvedbi zauzeo oko 62% vremena. Vektorizacija P2P ubrzava blisku obradu, dok prenos udaljenih doprinosa i priprema stabla i lista ostaju značajan trošak. GCC izvještaj potvrđuje 32-bajtne vektore u P2P petlji, a objektni kod sadrži `vsqrtpd` i `vdivpd`. U ovom FP32 buildu Direct obrađuje FP32 izvore, dok FMM koristi FP64 za unutrašnji razvoj i sabiranje.
+
+### Poređenje pri sličnoj grešci i većem broju tijela
+
+Na 8.192 uniformna tijela Barnes–Hut sa `theta=0.2` dao je L2 grešku **0,00991%** uz medijanu **155,66 ms**. FMM OpenMP + SIMD iz prethodne tabele dao je grešku **0,00930%** uz **53,20 ms**, odnosno oko 2,9× kraće vrijeme. Kada je prihvatljiva veća greška, Barnes–Hut sa `theta=0.5` daje drugi odnos vremena i tačnosti.
+
+Na većim uniformnim ulazima `nbody_profile` koristi iste postavke solvera kao prethodna tabela. Vrijeme u tabeli je medijana tri odvojena pokretanja po tri evaluacije nakon zagrijavanja. Profilerska serija mjeri vrijeme, a puna FP64 referenca računa se u odvojenoj benchmark seriji za provjeru greške.
+
+| N | Direct OpenMP + SIMD, ms | Barnes–Hut OpenMP + SIMD, ms | FMM OpenMP + SIMD, ms |
+| ---: | ---: | ---: | ---: |
+| 32.768 | 249,79 | 161,38 | 544,11 |
+| 131.072 | 4.225,36 | 781,76 | 2.193,59 |
+
+U ovoj seriji FMM je na 131.072 tijela bio oko 1,9× brži od Directa. Između dvije prikazane veličine broj tijela porastao je 4×, Direct vrijeme oko 17×, a FMM vrijeme oko 4×. To je izmjeren rast na uniformnom ulazu i zadanim parametrima.
+
+U dodatnoj seriji na **32.768** tijela povećanje kapaciteta FMM lista na **128** dalo je medijanu **185,65 ms** uz **0,00475%** L2 greške prema punoj Direct FP64 referenci. Direct OpenMP + SIMD istog benchmarka trajao je **263,52 ms**. Za ove redove korišteno je pet ponavljanja po tri evaluacije. Veći list pomjera dio rada iz M2L-a u direktnu obradu. Izbor kapaciteta mijenja i vrijeme i tačnost, pa tačka od koje je FMM brži zavisi od konfiguracije.
+
+```powershell
+./build/nbody_bench.exe --backend bh_openmp_simd --n 8192 --threads 4 --theta 0.2 --steps 4 --repeats 5
+./build/nbody_bench.exe --backend fmm_openmp_simd --n 8192 --threads 4 --leaf-capacity 32 --steps 4 --repeats 5
+./build/nbody_bench.exe --backend fmm_openmp_simd --n 32768 --threads 4 --leaf-capacity 128 --steps 3 --repeats 5
+./build/nbody_profile.exe --backend fmm_openmp_simd --n 131072 --threads 4 --leaf-capacity 32 --steps 3
 ```
 
 ## Literatura

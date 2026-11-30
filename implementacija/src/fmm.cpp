@@ -111,6 +111,18 @@ struct Tree {
     std::vector<std::size_t> order;
 };
 
+struct Sources {
+    std::vector<double> x, y, z, mass;
+
+    void pack(const Bodies& bodies, const std::vector<std::size_t>& order) {
+        x.resize(order.size()); y.resize(order.size()); z.resize(order.size()); mass.resize(order.size());
+        for (std::size_t k = 0; k < order.size(); ++k) {
+            const auto i = order[k];
+            x[k] = bodies.x[i]; y[k] = bodies.y[i]; z[k] = bodies.z[i]; mass[k] = bodies.mass[i];
+        }
+    }
+};
+
 std::size_t build_cell(Tree& tree, const Bodies& bodies, const Config& config,
     std::vector<std::size_t>& scratch, const octree::Cube& cube,
     std::size_t begin, std::size_t end, std::size_t parent, std::size_t depth) {
@@ -296,6 +308,35 @@ void p2p(const Tree& tree, const Cell& source, const Bodies& bodies, std::size_t
     }
 }
 
+// Izvorni podaci su u prostornom redoslijedu, a raspon je bez vlastitog indeksa.
+void p2p_simd_range(const Sources& sources, std::size_t begin, std::size_t end,
+                   const Point& target, double epsilon2, Point& acceleration) {
+    const auto [xi, yi, zi] = target;
+    const double* x = sources.x.data(); const double* y = sources.y.data();
+    const double* z = sources.z.data(); const double* mass = sources.mass.data();
+    double ax = 0, ay = 0, az = 0;
+    #pragma omp simd reduction(+:ax,ay,az)
+    for (std::size_t j = begin; j < end; ++j) {
+        const double dx = x[j] - xi, dy = y[j] - yi, dz = z[j] - zi;
+        const double inverse = 1 / std::sqrt(dx*dx + dy*dy + dz*dz + epsilon2);
+        const double factor = (mass[j] * inverse) * inverse;
+        ax += (dx * inverse) * factor;
+        ay += (dy * inverse) * factor;
+        az += (dz * inverse) * factor;
+    }
+    acceleration[0] += ax; acceleration[1] += ay; acceleration[2] += az;
+}
+
+void p2p_simd(const Sources& sources, const Cell& source, std::size_t target_rank,
+              const Point& target, double epsilon2, Point& acceleration) {
+    if (source.begin <= target_rank && target_rank < source.end) {
+        p2p_simd_range(sources, source.begin, target_rank, target, epsilon2, acceleration);
+        p2p_simd_range(sources, target_rank + 1, source.end, target, epsilon2, acceleration);
+    } else {
+        p2p_simd_range(sources, source.begin, source.end, target, epsilon2, acceleration);
+    }
+}
+
 } // namespace
 
 void fmm(const Bodies& bodies, Acceleration& acceleration, const Config& config, Backend backend, SolverTiming* timing) {
@@ -306,7 +347,8 @@ void fmm(const Bodies& bodies, Acceleration& acceleration, const Config& config,
     if (bodies.size() == 0) return;
 
     const auto start = Clock::now();
-    const bool threaded = backend == Backend::fmm_openmp;
+    const bool threaded = parallel(backend);
+    const bool vectorized = backend == Backend::fmm_simd || backend == Backend::fmm_openmp_simd;
     const bool reuse_kernel = backend != Backend::fmm_sequential;
     Tree tree;
     tree.order.resize(bodies.size());
@@ -321,6 +363,8 @@ void fmm(const Bodies& bodies, Acceleration& acceleration, const Config& config,
         // Tacan rezim koristi jedan izvorni raspon po listu, bez kvadratne liste.
         for (auto& cell : tree.cells) if (cell.leaf) cell.near.push_back(0);
     }
+    Sources sources;
+    if (vectorized) sources.pack(bodies, tree.order);
     const auto built = Clock::now();
     const bool has_far = std::any_of(tree.cells.begin(), tree.cells.end(),
         [](const Cell& cell) { return !cell.far.empty(); });
@@ -328,6 +372,7 @@ void fmm(const Bodies& bodies, Acceleration& acceleration, const Config& config,
     std::vector<Coefficients> multipoles(has_far ? tree.cells.size() : 0);
     std::vector<Coefficients> locals(has_far ? tree.cells.size() : 0);
     const double epsilon2 = double(config.epsilon) * config.epsilon;
+    Clock::time_point m2l_begin, m2l_end;
 
     #pragma omp parallel if(threaded)
     {
@@ -342,6 +387,10 @@ void fmm(const Bodies& bodies, Acceleration& acceleration, const Config& config,
                     else m2m(expansion, tree, cell, multipoles, multipoles[id]);
                 }
             }
+            if (timing) {
+                #pragma omp single
+                m2l_begin = Clock::now();
+            }
             #pragma omp for schedule(dynamic, 8)
             for (std::size_t id = 0; id < tree.cells.size(); ++id) {
                 const auto& target = tree.cells[id];
@@ -349,6 +398,10 @@ void fmm(const Bodies& bodies, Acceleration& acceleration, const Config& config,
                     m2l(expansion, target, tree.cells[source], multipoles[source], locals[id],
                         config.epsilon, reuse_kernel ? &cache : nullptr);
                 }
+            }
+            if (timing) {
+                #pragma omp master
+                m2l_end = Clock::now();
             }
             for (std::size_t depth = 1; depth < tree.levels.size(); ++depth) {
                 const auto& level = tree.levels[depth];
@@ -369,7 +422,13 @@ void fmm(const Bodies& bodies, Acceleration& acceleration, const Config& config,
                 const auto point = position(bodies, i);
                 Point value{};
                 if (has_far) value = l2p(expansion, target, locals[id], point);
-                for (auto source : target.near) p2p(tree, tree.cells[source], bodies, i, point, epsilon2, value);
+                for (auto source : target.near) {
+                    const auto& cell = tree.cells[source];
+                    if (vectorized && cell.end - cell.begin >= 4)
+                        p2p_simd(sources, cell, k, point, epsilon2, value);
+                    else
+                        p2p(tree, cell, bodies, i, point, epsilon2, value);
+                }
                 acceleration.x[i] = Real(config.gravity * value[0]);
                 acceleration.y[i] = Real(config.gravity * value[1]);
                 acceleration.z[i] = Real(config.gravity * value[2]);
@@ -381,6 +440,7 @@ void fmm(const Bodies& bodies, Acceleration& acceleration, const Config& config,
         timing->force_seconds = std::chrono::duration<double>(Clock::now() - built).count();
         timing->tree_nodes = tree.cells.size();
         timing->tree_depth = tree.levels.size() - 1;
+        if (has_far) timing->fmm_m2l_seconds = std::chrono::duration<double>(m2l_end - m2l_begin).count();
         for (const auto& cell : tree.cells) {
             timing->fmm_m2l_pairs += cell.far.size();
             timing->fmm_p2p_pairs += cell.near.size();
