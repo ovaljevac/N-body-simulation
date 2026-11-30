@@ -1,10 +1,10 @@
 #include "nbody.h"
+#include "octree.h"
 
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
-#include <limits>
 #include <numeric>
 #include <stdexcept>
 
@@ -32,23 +32,16 @@ struct Tree {
     std::size_t depth = 0;
 };
 
-// Svaka koordinata bira donju ili gornju polovinu kocke. Tri bita daju jedan
-// od osam oktanata; tacke na srednjoj ravni dosljedno idu u gornju polovinu.
-int octant(const Bodies& bodies, std::size_t i, const std::array<double, 3>& center) {
-    return int(bodies.x[i] >= center[0]) | (int(bodies.y[i] >= center[1]) << 1)
-         | (int(bodies.z[i] >= center[2]) << 2);
-}
-
 std::size_t build_node(Tree& tree, const Bodies& bodies, const Config& config,
                        std::size_t begin, std::size_t end,
-                       const std::array<double, 3>& center, double half, std::size_t depth) {
+                       const octree::Cube& cube, std::size_t depth) {
     const auto index = tree.nodes.size();
     tree.nodes.emplace_back();
     tree.depth = std::max(tree.depth, depth);
     Node node;
     node.begin = begin;
     node.end = end;
-    node.width = 2 * half;
+    node.width = 2 * cube.half;
 
     // Masa i centar mase pripremaju se u double preciznosti, a zatim čuvaju
     // u Real kao ostali fizički podaci. Pomjerena suma smanjuje gubitak cifara.
@@ -76,28 +69,13 @@ std::size_t build_node(Tree& tree, const Bodies& bodies, const Config& config,
 
     // Svaki izvor ulazi u tačno jedan oktant. Jednake pozicije i maksimalna
     // dubina završavaju kao višestruki list, umjesto beskonačnog dijeljenja.
-    if (end - begin > config.leaf_capacity && depth < config.max_depth && !coincident && half > 0) {
-        std::array<std::size_t, 8> counts{};
-        for (auto k = begin; k < end; ++k) ++counts[octant(bodies, tree.order[k], center)];
-        std::array<std::size_t, 9> offsets{};
-        offsets[0] = begin;
-        for (int child = 0; child < 8; ++child) offsets[child + 1] = offsets[child] + counts[child];
-        auto cursor = offsets;
-        for (auto k = begin; k < end; ++k) {
-            const auto i = tree.order[k];
-            tree.scratch[cursor[octant(bodies, i, center)]++] = i;
-        }
-        std::copy(tree.scratch.begin() + begin, tree.scratch.begin() + end, tree.order.begin() + begin);
+    if (end - begin > config.leaf_capacity && depth < config.max_depth && !coincident && cube.half > 0) {
+        const auto offsets = octree::partition(bodies, cube.center, tree.order, tree.scratch, begin, end);
         node.leaf = false;
-        const double child_half = half / 2;
         for (int child = 0; child < 8; ++child) {
-            if (counts[child] == 0) continue;
-            const std::array<double, 3> child_center = {
-                center[0] + (child & 1 ? child_half : -child_half),
-                center[1] + (child & 2 ? child_half : -child_half),
-                center[2] + (child & 4 ? child_half : -child_half)};
+            if (offsets[child] == offsets[child + 1]) continue;
             node.children[child] = build_node(tree, bodies, config, offsets[child], offsets[child + 1],
-                                               child_center, child_half, depth + 1);
+                                               octree::child_cube(cube, child), depth + 1);
         }
     }
     node.next = tree.nodes.size();
@@ -114,18 +92,7 @@ Tree build_tree(const Bodies& bodies, const Config& config, bool simd_sources) {
     tree.scratch.resize(bodies.size());
     std::iota(tree.order.begin(), tree.order.end(), 0);
     if (bodies.size() == 0) return tree;
-    std::array<double, 3> center{};
-    double half = 0;
-    const std::array<const std::vector<Real>*, 3> axes = {&bodies.x, &bodies.y, &bodies.z};
-    for (int axis = 0; axis < 3; ++axis) {
-        const auto [minimum, maximum] = std::minmax_element(axes[axis]->begin(), axes[axis]->end());
-        center[axis] = double(*minimum) / 2 + double(*maximum) / 2;
-        half = std::max(half, std::max(std::abs(double(*minimum) - center[axis]),
-                                     std::abs(double(*maximum) - center[axis])));
-    }
-    if (half > 0) half = std::nextafter(half, std::numeric_limits<double>::infinity());
-    if (!std::isfinite(2 * half)) throw std::invalid_argument("Prostorni opseg stabla je prevelik");
-    build_node(tree, bodies, config, 0, bodies.size(), center, half, 0);
+    build_node(tree, bodies, config, 0, bodies.size(), octree::bounding_cube(bodies), 0);
     for (std::size_t k = 0; k < tree.order.size(); ++k) tree.rank[tree.order[k]] = k;
     if (simd_sources) {
         tree.x.resize(bodies.size()); tree.y.resize(bodies.size());
