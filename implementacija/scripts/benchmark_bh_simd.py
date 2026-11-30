@@ -17,7 +17,7 @@ def main():
     subprocess.run([sys.executable, str(Path(__file__).with_name('run_cpu_benchmarks.py')),
                     '--exe', str(exe), '--out', str(args.out / 'benchmark'),
                     '--sizes', '8192', '--threads', '1', '2', '4', '8',
-                    '--steps', '5', '--repeats', '5', '--algorithm', 'all'], check=True)
+                    '--steps', '5', '--repeats', '5', '--algorithm', 'direct', 'barnes_hut'], check=True)
     large_dir = args.out / 'large'
     large_dir.mkdir(exist_ok=True)
     observations, commands = [], []

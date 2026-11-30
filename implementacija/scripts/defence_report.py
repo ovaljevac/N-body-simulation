@@ -18,7 +18,7 @@ a = p.parse_args()
 root = a.root.resolve()
 def read(folder, name='summary.csv'):
     with (root / folder / name).open(encoding='utf-8') as f:
-        records = list(csv.DictReader(f))
+        records = [row for row in csv.DictReader(f) if row['algorithm'] in ('direct', 'barnes_hut')]
     for row in records:
         row.setdefault('threads', '1')
     return records

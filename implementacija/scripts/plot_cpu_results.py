@@ -16,28 +16,39 @@ args = parser.parse_args()
 with args.summary.open(encoding='utf-8') as stream:
     rows = list(csv.DictReader(stream))
 
-theta_values = sorted({r.get('theta', '0.5') for r in rows if r['backend'].startswith('bh_')}, key=float)
-variants = [(backend, theta) for backend in COLORS
-            for theta in (theta_values if backend.startswith('bh_') else [''])]
+def parameters(row):
+    if row['backend'].startswith('bh_'):
+        return (float(row.get('theta', '0.5')),)
+    if row['backend'].startswith('fmm_'):
+        return (int(row['fmm_order']), float(row['fmm_separation']))
+    return ()
+
+
+settings = {backend: sorted({parameters(row) for row in rows if row['backend'] == backend})
+            for backend in COLORS}
 fig, axes = plt.subplots(1, 2, figsize=(12, 5.2), sharey=True, layout='constrained')
 legend = {}
 for ax, (distribution, title) in zip(axes, [('uniform', 'Ravnomjerna'), ('clustered', 'Klasterisana')]):
-    for backend, theta in variants:
+    for backend, variant in ((backend, variant) for backend in settings for variant in settings[backend]):
         candidates = [r for r in rows if r['distribution'] == distribution and r['backend'] == backend
-                      and (not theta or r.get('theta', '0.5') == theta)]
+                      and parameters(r) == variant]
         if not candidates:
             continue
         threads = max(int(r.get('threads', 1)) for r in candidates)
         series = sorted((r for r in candidates if int(r.get('threads', 1)) == threads),
                         key=lambda r: int(r['n']))
         style = curve_style(backend)
-        if theta and len(theta_values) > 1:
-            index = theta_values.index(theta)
+        if len(settings[backend]) > 1:
+            index = settings[backend].index(variant)
             style['linestyle'] = ['-', ':', '-.'][index % 3]
             if backend in PARALLEL_BACKENDS:
                 style['linestyle'] = (0, (3 + 2 * index, 2))
         n = [int(r['n']) for r in series]
-        label = backend + (f' θ={float(theta):g}' if theta else '')
+        label = backend
+        if len(variant) == 1:
+            label += f' θ={variant[0]:g}'
+        if len(variant) == 2:
+            label += f' p={variant[0]}, s={variant[1]:g}'
         if backend in PARALLEL_BACKENDS:
             label += f' ({threads} niti)'
         line, = ax.plot(n, [1000 * float(r['median_seconds']) for r in series], **style)

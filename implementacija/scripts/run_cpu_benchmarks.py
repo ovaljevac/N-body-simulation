@@ -1,6 +1,7 @@
 """Pokreni CPU mjerenja i izračunaj statistiku bez dodatnih Python biblioteka."""
 import argparse
 import csv
+from itertools import product
 import json
 import os
 from pathlib import Path
@@ -17,8 +18,11 @@ def main():
     parser.add_argument('--threads', type=int, nargs='+', default=[1, 2, 4])
     parser.add_argument('--repeats', type=int, default=5)
     parser.add_argument('--steps', type=int, default=3)
-    parser.add_argument('--algorithm', choices=['direct', 'barnes_hut', 'all'], default='direct')
+    parser.add_argument('--algorithm', nargs='+', choices=['direct', 'barnes_hut', 'fmm', 'all'],
+                        default=['direct'])
     parser.add_argument('--theta', type=float, nargs='+', default=[0.5])
+    parser.add_argument('--fmm-order', type=int, nargs='+', default=[4])
+    parser.add_argument('--fmm-separation', type=float, nargs='+', default=[0.5])
     parser.add_argument('--leaf-capacity', type=int, default=8)
     parser.add_argument('--max-depth', type=int, default=32)
     parser.add_argument('--max-relative-error', type=float, default=0.05)
@@ -27,8 +31,14 @@ def main():
         parser.error('Veličine, niti, ponavljanja i koraci moraju biti pozitivni.')
     if len(set(args.threads)) != len(args.threads) or len(set(args.sizes)) != len(args.sizes):
         parser.error('Veličine i broj niti ne treba ponavljati u istom eksperimentu.')
+    if len(set(args.algorithm)) != len(args.algorithm) or ('all' in args.algorithm and len(args.algorithm) > 1):
+        parser.error('Odaberite sve algoritme opcijom all ili navedite različite algoritme.')
     if any(not 0 <= theta <= 1 for theta in args.theta) or len(set(args.theta)) != len(args.theta):
         parser.error('Theta vrijednosti moraju biti razlicite i u rasponu 0..1.')
+    if any(not 1 <= p <= 6 for p in args.fmm_order) or len(set(args.fmm_order)) != len(args.fmm_order):
+        parser.error('Redovi FMM-a moraju biti razliciti i u rasponu 1..6.')
+    if any(not 0 <= s < 1 for s in args.fmm_separation) or len(set(args.fmm_separation)) != len(args.fmm_separation):
+        parser.error('FMM kriteriji razdvajanja moraju biti razliciti i u rasponu [0,1).')
     if args.leaf_capacity <= 0 or not 1 <= args.max_depth <= 64 or not 0 < args.max_relative_error < float('inf'):
         parser.error('Neispravna velicina lista, dubina ili tolerancija.')
     args.out.mkdir(parents=True, exist_ok=True)
@@ -37,16 +47,23 @@ def main():
     commands = []
     # Svi algoritmi dobijaju iste velicine, seed iz programa i rasporede tijela.
     # Theta serija mijenja samo BH; Direct se ne mjeri ponovo za svaku theta.
-    algorithms = ['direct', 'barnes_hut'] if args.algorithm == 'all' else [args.algorithm]
+    parallel_backends = {
+        'direct': ['openmp', 'openmp_simd'],
+        'barnes_hut': ['bh_openmp', 'bh_openmp_simd'],
+        'fmm': ['fmm_openmp'],
+    }
+    algorithms = parallel_backends if args.algorithm == ['all'] else args.algorithm
     for algorithm in algorithms:
-        for theta in args.theta if algorithm == 'barnes_hut' else [0.5]:
+        parameters = product(args.theta if algorithm == 'barnes_hut' else [0.5],
+                             args.fmm_order if algorithm == 'fmm' else [4],
+                             args.fmm_separation if algorithm == 'fmm' else [0.5])
+        for theta, order, separation in parameters:
             for n in args.sizes:
                 for distribution in ['uniform', 'clustered']:
                     for threads in args.threads:
                         # Serijske verzije mjere se jednom; naredni broj niti
                         # ponavlja samo paralelne verzije odgovarajuceg algoritma.
-                        parallel_backends = ['bh_openmp', 'bh_openmp_simd'] if algorithm == 'barnes_hut' else ['openmp', 'openmp_simd']
-                        modes = ['all'] if threads == args.threads[0] else parallel_backends
+                        modes = ['all'] if threads == args.threads[0] else parallel_backends[algorithm]
                         for backend in modes:
                             command = [str(exe), '--n', str(n), '--threads', str(threads),
                                        '--distribution', distribution, '--repeats', str(args.repeats),
@@ -54,9 +71,14 @@ def main():
                                        '--algorithm', algorithm, '--theta', str(theta),
                                        '--leaf-capacity', str(args.leaf_capacity), '--max-depth', str(args.max_depth),
                                        '--max-relative-error', str(args.max_relative_error)]
+                            if algorithm == 'fmm':
+                                command.extend(['--fmm-order', str(order), '--fmm-separation', str(separation)])
                             commands.append(command)
-                            print(f'{algorithm} theta={theta} N={n} {distribution} P={threads} {backend}', flush=True)
-                            completed = subprocess.run(command, check=True, text=True, encoding='utf-8', capture_output=True)
+                            settings = f'p={order} s={separation}' if algorithm == 'fmm' else f'theta={theta}'
+                            print(f'{algorithm} {settings} N={n} {distribution} P={threads} {backend}', flush=True)
+                            completed = subprocess.run(command, text=True, encoding='utf-8', capture_output=True)
+                            if completed.returncode:
+                                parser.exit(completed.returncode, completed.stderr)
                             rows = list(csv.DictReader(completed.stdout.splitlines()))
                             observations.extend(rows)
     with (args.out / 'raw.csv').open('w', newline='', encoding='utf-8') as stream:
@@ -67,35 +89,40 @@ def main():
     # računamo medijanu i raspon, bez uklanjanja sporijih uzoraka.
     groups = {}
     for row in observations:
-        key = (row['algorithm'], row['theta'], row['n'], row['distribution'], row['backend'], row['threads'])
+        key = (row['algorithm'], row['theta'], row.get('fmm_order', '0'), row.get('fmm_separation', '0'),
+               row['n'], row['distribution'], row['backend'], row['threads'])
         groups.setdefault(key, []).append(row)
     medians = {key: statistics.median(float(r['seconds_per_step']) for r in rows)
                for key, rows in groups.items()}
     summary = []
     for key, rows in groups.items():
-        algorithm, theta, n, distribution, backend, threads = key
+        algorithm, theta, order, separation, n, distribution, backend, threads = key
         timings = [float(r['seconds_per_step']) for r in rows]
         median = medians[key]
-        serial = 'bh_sequential' if algorithm == 'barnes_hut' else 'sequential'
-        sequential = medians[(algorithm, theta, n, distribution, serial, '1')]
+        serial = {'direct': 'sequential', 'barnes_hut': 'bh_sequential', 'fmm': 'fmm_sequential'}[algorithm]
+        scenario = key[:-2]
+        sequential = medians[(*scenario, serial, '1')]
         # Ubrzanje nitima poredimo sa odgovarajucom serijskom petljom.
         # BH koristi isti theta i ukljucuje gradnju stabla u oba vremena.
         serial_backend = {'openmp': 'sequential', 'openmp_simd': 'simd', 'bh_openmp': 'bh_optimized',
-                          'bh_openmp_simd': 'bh_simd'}.get(backend, backend)
-        matching_serial = medians[(algorithm, theta, n, distribution, serial_backend, '1')]
+                          'bh_openmp_simd': 'bh_simd', 'fmm_openmp': 'fmm_optimized'}.get(backend, backend)
+        matching_serial = medians[(*scenario, serial_backend, '1')]
         speedup = matching_serial / median
-        direct = medians.get(('direct', '0.5', n, distribution, 'sequential', '1'))
+        direct = medians.get(('direct', '0.5', '0', '0', n, distribution, 'sequential', '1'))
         summary.append(dict(algorithm=algorithm, theta=theta, n=n, distribution=distribution, backend=backend, threads=threads,
                             repeats=len(rows), median_seconds=median,
                             min_seconds=min(timings), max_seconds=max(timings),
                             speedup_vs_sequential=sequential / median,
                             speedup_vs_matching_serial=speedup,
                             speedup_vs_direct=direct / median if direct is not None else '',
-                            cpu_efficiency=speedup / int(threads) if backend in ['openmp', 'openmp_simd', 'bh_openmp', 'bh_openmp_simd'] else '',
+                            cpu_efficiency=speedup / int(threads) if backend in parallel_backends[algorithm] else '',
                             median_tree_seconds=statistics.median(float(r['tree_seconds_per_step']) for r in rows),
                             median_force_seconds=statistics.median(float(r['force_seconds_per_step']) for r in rows),
                             leaf_capacity=rows[0]['leaf_capacity'], max_depth=rows[0]['max_depth'],
-                            max_relative_l2=max(float(r['relative_l2']) for r in rows)))
+                            max_relative_l2=max(float(r['relative_l2']) for r in rows),
+                            fmm_order=order, fmm_separation=separation,
+                            fmm_m2l_pairs=rows[0].get('fmm_m2l_pairs', '0'),
+                            fmm_p2p_pairs=rows[0].get('fmm_p2p_pairs', '0')))
     with (args.out / 'summary.csv').open('w', newline='', encoding='utf-8') as stream:
         writer = csv.DictWriter(stream, fieldnames=list(summary[0]))
         writer.writeheader()
@@ -103,7 +130,7 @@ def main():
     metadata = dict(platform=platform.platform(), processor=platform.processor(),
                     processor_identifier=os.environ.get('PROCESSOR_IDENTIFIER'),
                     logical_cpus=os.cpu_count(), executable=str(exe), commands=commands,
-                    note='OpenMP/sequential, OpenMP+SIMD/simd, bh_openmp/bh_optimized, bh_openmp_simd/bh_simd. Ukupno BH vrijeme ukljucuje gradnju stabla i pripremu SIMD izvora. Theta i greska su u CSV-u.')
+                    note='OpenMP/sequential, OpenMP+SIMD/simd, bh_openmp/bh_optimized, bh_openmp_simd/bh_simd, fmm_openmp/fmm_optimized. Ukupna vremena ukljucuju gradnju stabla i pripremu interakcija ili SIMD izvora.')
     (args.out / 'metadata.json').write_text(json.dumps(metadata, indent=2), encoding='utf-8')
     print(f'Saved {len(observations)} observations and {len(summary)} summaries to {args.out}')
 
