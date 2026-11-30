@@ -151,14 +151,18 @@ Na 8.192 tijela SIMD je skratio ukupno FMM vrijeme za oko 24%. M2L je u SIMD izv
 
 Na 8.192 uniformna tijela Barnes–Hut sa `theta=0.2` dao je L2 grešku **0,00991%** uz medijanu **155,66 ms**. FMM OpenMP + SIMD iz prethodne tabele dao je grešku **0,00930%** uz **53,20 ms**, odnosno oko 2,9× kraće vrijeme. Kada je prihvatljiva veća greška, Barnes–Hut sa `theta=0.5` daje drugi odnos vremena i tačnosti.
 
-Na većim uniformnim ulazima `nbody_profile` koristi iste postavke solvera kao prethodna tabela. Vrijeme u tabeli je medijana tri odvojena pokretanja po tri evaluacije nakon zagrijavanja. Profilerska serija mjeri vrijeme, a puna FP64 referenca računa se u odvojenoj benchmark seriji za provjeru greške.
+Na 32.768 i 131.072 ravnomjerno raspoređena tijela sve tri izvedbe OpenMP + SIMD koriste četiri niti i isti početni skup sa seedom 42. Barnes–Hut koristi `theta=0.5` i kapacitet lista 8, a FMM koristi `p=4`, `s=0.5` i kapacitet lista 32. Vrijeme iz programa `nbody_profile` je medijana tri odvojena pokretanja po tri evaluacije nakon zagrijavanja.
 
-| N | Direct OpenMP + SIMD, ms | Barnes–Hut OpenMP + SIMD, ms | FMM OpenMP + SIMD, ms |
-| ---: | ---: | ---: | ---: |
-| 32.768 | 249,79 | 161,38 | 544,11 |
-| 131.072 | 4.225,36 | 781,76 | 2.193,59 |
+Grešku smo provjerili odvojeno. Za svaku veličinu nasumično je odabrano 4.096 različitih ciljnih tijela sa seedom 17. Za svako odabrano tijelo Direct FP64 referenca sabira doprinos svih ostalih tijela u sistemu, sa istim Plummerovim omekšavanjem. Relativna L2 greška sažima odstupanje vektora ubrzanja na tom zajedničkom uzorku. Vremena u tabeli obuhvataju cijeli sistem.
 
-U ovoj seriji FMM je na 131.072 tijela bio oko 1,9× brži od Directa. Između dvije prikazane veličine broj tijela porastao je 4×, Direct vrijeme oko 17×, a FMM vrijeme oko 4×. To je izmjeren rast na uniformnom ulazu i zadanim parametrima.
+| N | Direct, ms | Barnes–Hut, ms | FMM, ms | Barnes–Hut L2 greška na uzorku | FMM L2 greška na uzorku |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 32.768 | 249,79 | 161,38 | 544,11 | 0,13815% | 0,01054% |
+| 131.072 | 4.225,36 | 781,76 | 2.193,59 | 0,09106% | 0,00804% |
+
+Na 131.072 tijela Barnes–Hut završio je oko 2,8× brže od FMM-a, a FMM je na uzorku dao oko 11× manju relativnu L2 grešku. FMM je u istom mjerenju završio oko 1,9× brže od Directa. Između dvije prikazane veličine broj tijela porastao je 4×, Direct vrijeme oko 17×, a FMM vrijeme oko 4×.
+
+**Zaključak za prezentaciju.** Na 131.072 tijela Barnes–Hut je s odabranim postavkama imao kraće vrijeme, a FMM je dao preciznija ubrzanja na istim ciljnim tijelima. Za poređenje brzine pri istoj tačnosti treba podesiti oba algoritma na približno istu L2 grešku i ponoviti mjerenje na toj veličini. Poređenje pri sličnoj grešci iznad odnosi se na 8.192 tijela.
 
 U dodatnoj seriji na **32.768** tijela povećanje kapaciteta FMM lista na **128** dalo je medijanu **185,65 ms** uz **0,00475%** L2 greške prema punoj Direct FP64 referenci. Direct OpenMP + SIMD istog benchmarka trajao je **263,52 ms**. Za ove redove korišteno je pet ponavljanja po tri evaluacije. Veći list pomjera dio rada iz M2L-a u direktnu obradu. Izbor kapaciteta mijenja i vrijeme i tačnost, pa tačka od koje je FMM brži zavisi od konfiguracije.
 
