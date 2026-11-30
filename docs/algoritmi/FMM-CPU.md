@@ -60,8 +60,11 @@ Komande iz foldera `implementacija/` nakon Release builda na Windowsu
 ./build/nbody_bench.exe --backend fmm_sequential --n 257 --fmm-separation 0
 python scripts/run_cpu_benchmarks.py --exe build/nbody_bench.exe --algorithm all --sizes 512 2048 8192 --threads 1 4 --repeats 5 --steps 3 --out results/fmm-scaling
 python scripts/run_cpu_benchmarks.py --exe build/nbody_bench.exe --algorithm fmm --sizes 2048 --threads 1 4 --repeats 5 --steps 3 --fmm-order 2 4 6 --fmm-separation 0.5 --out results/fmm-order
+python scripts/plot_cpu_results.py results/fmm-scaling/summary.csv
 python scripts/plot_cpu_results.py results/fmm-order/summary.csv
 ```
+
+Grafikoni prikazuju vrijeme u zavisnosti od broja tijela u seriji skaliranja i u zavisnosti od reda razvoja u FMM seriji sa fiksnim brojem tijela. Sjenčenje obuhvata raspon minimum–maksimum.
 
 Zadani parametri su `p=4`, `s=0.5`, kapacitet lista 8 i maksimalna dubina 32. Na zajedničkom benchmarku `tree_seconds_per_step` uključuje stablo i liste interakcija, a `force_seconds_per_step` uključuje svih šest računskih faza i pripremu njihovih koeficijenata. `fmm_m2l_pairs` i `fmm_p2p_pairs` su brojevi uređenih parova ćelija odnosno izvornih raspona u posljednjoj force evaluaciji. Broj pojedinačnih P2P interakcija zavisi i od broja tijela u svakom obrađenom rasponu.
 
