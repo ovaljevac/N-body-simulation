@@ -170,6 +170,25 @@ Prikaz koristi ugrađeni Windows GDI, bez dodatnih grafičkih biblioteka i bez P
 
 Prozor prikazuje posljednji prosjek računanja koraka bez crtanja. Benchmark koristi 3D ulaze, zagrijavanje i ponavljanja, a numerički testovi se pokreću odvojeno.
 
+## Zaseban interaktivni 3D prikaz
+
+Modul `vizualizacija3d/` pravi novi `nbody_viewer3d.exe`; postojeći 2D modul i njegov izvršni program ostaju odvojeni. Na Windowsu sa GCC/MinGW-w64, CMake i OpenMP alatima, iz foldera `implementacija/`:
+
+```powershell
+cmake -S . -B build-3d -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release -DNBODY_NATIVE=ON -DNBODY_VIEWER_3D=ON -DNBODY_VIEWER=OFF
+cmake --build build-3d --parallel 4
+ctest --test-dir build-3d --output-on-failure
+./build-3d/nbody_viewer3d.exe
+```
+
+Prikaz koristi sve tri koordinate položaja i brzine. Svih 15 CPU izvedbi poziva isti `accelerations()` i leapfrog `step()` kao benchmark. Početne brzine su nula. Program izvodi dva koraka `dt=0.001` po osvježavanju, pa sporiji proračun usporava animaciju. Status prikazuje stvarni broj OpenMP niti. Polje Theta aktivno je za Barnes–Hut, a polje Red FMM za svih pet FMM izvedbi. Red razvoja može biti od 1 do 6, s početnom vrijednošću 4. FMM koristi kriterij razdvajanja 0.5.
+
+Lijevo povlačenje mišem rotira kameru, točak zumira, a Uklopi centrira i udaljava pogled da obuhvati trenutno stanje. Perspektiva vraća početni ugao; XY i XZ biraju pogled duž koordinatnih osa. Automatska rotacija radi tokom simulacije i isključuje se ručnim povlačenjem. Kamera ne mijenja fiziku. Početni žičani okvir i podna mreža služe samo kao prostorni orijentir, nisu zidovi simulacije. Čestice se projektuju perspektivno, sortiraju od udaljenih prema bliskim i prikazuju s dubinskim sjenčenjem i veličinom.
+
+Polje Gravitacija (G) mijenja `Config::gravity` za sve izvedbe. Podrazumijevano je G=1; prihvataju se konačne nenegativne vrijednosti predstavljive u odabranoj preciznosti, uz decimalnu tačku ili naučnu notaciju (npr. `0.5` ili `6.6743e-11`). G=0 isključuje gravitaciono ubrzanje. Polje je zaključano tokom rada; nakon pauziranja novi unos primjenjuje se klikom na Pokreni ili Resetuj, uz ponovno stvaranje početnog stanja. Status prikazuje trenutno primijenjeni G.
+
+3D crtanje koristi Windows GDI i CPU projekciju, bez dodatnih grafičkih biblioteka. Ovo ne dodaje CUDA/GPU solver. Prikazano vrijeme koraka ne uključuje projekciju i crtanje i nije zamjena za odvojeni benchmark. Kamera ima zasebne testove perspektive, rotacije, translacije i odsijecanja nevažećih tačaka.
+
 ## Šta benchmark mjeri
 
 - `--mode force` ponavlja računanje ubrzanja na zamrznutom ulazu. `--steps` je broj force evaluacija u jednom ponavljanju; CSV `seconds_per_step` je vrijeme jedne evaluacije.

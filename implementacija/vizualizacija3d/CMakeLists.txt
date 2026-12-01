@@ -1,0 +1,11 @@
+add_executable(nbody_viewer3d WIN32 main.cpp)
+target_link_libraries(nbody_viewer3d PRIVATE nbody_core user32 gdi32)
+target_compile_definitions(nbody_viewer3d PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(nbody_viewer3d PRIVATE -Wall -Wextra -Wpedantic)
+set_target_properties(nbody_viewer3d PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+if(BUILD_TESTING)
+  add_executable(nbody_viewer3d_tests tests.cpp)
+  target_compile_options(nbody_viewer3d_tests PRIVATE -Wall -Wextra -Wpedantic)
+  add_test(NAME viewer3d_camera COMMAND nbody_viewer3d_tests)
+endif()

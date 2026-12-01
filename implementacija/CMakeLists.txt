@@ -65,3 +65,12 @@ if(NBODY_VIEWER)
   endif()
   add_subdirectory(vizualizacija)
 endif()
+
+# Independent 3D viewer; enabling it does not change the existing 2D target.
+option(NBODY_VIEWER_3D "Build the Windows 3D simulation window" OFF)
+if(NBODY_VIEWER_3D)
+  if(NOT WIN32)
+    message(FATAL_ERROR "The native 3D viewer requires Windows; configure with -DNBODY_VIEWER_3D=OFF.")
+  endif()
+  add_subdirectory(vizualizacija3d)
+endif()
