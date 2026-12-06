@@ -14,7 +14,6 @@ namespace {
 // Čvorovi su u jednom nizu, redom roditelj pa njegova podstabla. Raspon
 // begin/end opisuje članove u order, a next preskače cijelo podstablo.
 struct Node {
-    std::array<std::size_t, 8> children{};
     std::size_t begin = 0, end = 0, next = 0;
     double width = 0;
     Real mass = 0, x = 0, y = 0, z = 0;
@@ -25,6 +24,8 @@ struct Node {
 // scratch sluzi samo podjeli pri gradnji; izlaz uvijek koristi izvorni indeks.
 struct Tree {
     std::vector<Node> nodes;
+    std::vector<std::array<std::size_t, 8>> children;
+    bool store_children = false;
     std::vector<std::size_t> order, rank, scratch;
     // SIMD izvori su u istom prostornom poretku kao order. Priprema se
     // ukljucuje u tree_seconds i potrebna je samo SIMD izvedbama.
@@ -37,6 +38,7 @@ std::size_t build_node(Tree& tree, const Bodies& bodies, const Config& config,
                        const octree::Cube& cube, std::size_t depth) {
     const auto index = tree.nodes.size();
     tree.nodes.emplace_back();
+    if (tree.store_children) tree.children.emplace_back();
     tree.depth = std::max(tree.depth, depth);
     Node node;
     node.begin = begin;
@@ -74,8 +76,9 @@ std::size_t build_node(Tree& tree, const Bodies& bodies, const Config& config,
         node.leaf = false;
         for (int child = 0; child < 8; ++child) {
             if (offsets[child] == offsets[child + 1]) continue;
-            node.children[child] = build_node(tree, bodies, config, offsets[child], offsets[child + 1],
-                                               octree::child_cube(cube, child), depth + 1);
+            const auto child_index = build_node(tree, bodies, config, offsets[child], offsets[child + 1],
+                                                octree::child_cube(cube, child), depth + 1);
+            if (tree.store_children) tree.children[index][child] = child_index;
         }
     }
     node.next = tree.nodes.size();
@@ -85,8 +88,9 @@ std::size_t build_node(Tree& tree, const Bodies& bodies, const Config& config,
 
 // Korijenska kocka obuhvata sve tri ose, pa se gradi zajednicko stablo.
 // Mala ekspanzija granice cuva krajnje tacke, a rank se popunjava nakon podjele.
-Tree build_tree(const Bodies& bodies, const Config& config, bool simd_sources) {
+Tree build_tree(const Bodies& bodies, const Config& config, bool simd_sources, bool store_children) {
     Tree tree;
+    tree.store_children = store_children;
     tree.order.resize(bodies.size());
     tree.rank.resize(bodies.size());
     tree.scratch.resize(bodies.size());
@@ -186,7 +190,7 @@ void recursive_force(std::size_t index, const Tree& tree, const Bodies& bodies, 
     } else if (accept(node, tree, bodies, target, config.theta)) {
         add_force(bodies, target, node.x, node.y, node.z, node.mass, config, ax, ay, az);
     } else {
-        for (auto child : node.children) {
+        for (auto child : tree.children[index]) {
             if (child != 0) recursive_force(child, tree, bodies, target, config, ax, ay, az);
         }
     }
@@ -223,7 +227,7 @@ void barnes_hut(const Bodies& bodies, Acceleration& acceleration, const Config& 
                 Backend backend, SolverTiming* timing) {
     const auto start = std::chrono::steady_clock::now();
     const bool simd = backend == Backend::bh_simd || backend == Backend::bh_openmp_simd;
-    const auto tree = build_tree(bodies, config, simd);
+    const auto tree = build_tree(bodies, config, simd, backend == Backend::bh_sequential);
     const auto built = std::chrono::steady_clock::now();
     if (backend == Backend::bh_sequential) {
         for (std::size_t i = 0; i < bodies.size(); ++i) {
