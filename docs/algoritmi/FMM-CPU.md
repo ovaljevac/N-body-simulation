@@ -259,12 +259,6 @@ Red za Barnes–Hut s `theta=0.50` dolazi iz ranije referentne serije. Medijana 
 ./build/nbody_profile.exe --backend bh_openmp_simd --n 262144 --threads 4 --distribution uniform --leaf-capacity 8 --theta 0.16 --steps 2
 ```
 
-## Zaključak za odbranu
-
-- **Direct** služi kao referenca za tačnost. Njegova OpenMP + SIMD izvedba ima najkraće vrijeme na 512 tijela u seriji s optimizacijom za lokalni procesor. Broj parova raste kvadratno.
-- **Barnes–Hut** s `theta=0.5` daje kratko vrijeme na velikim ulazima kad je prihvatljiva veća aproksimacijska greška. Na 262.144 tijela izmjerili smo 1,70 s uz oko 0,086% L2 greške.
-- **FMM** koristi prenos između ćelija da ponovo upotrijebi udaljene doprinose. Na 262.144 tijela podešavanje lista skratilo je vrijeme oko 2,7× u istoj seriji. Pri strožem zahtjevu za tačnost FMM je završio brže od testiranog Barnes–Huta. Skaliranje ocjenjujemo uz fiksne postavke, a algoritam biramo prema izmjerenoj grešci i vremenu.
-
 ## Literatura
 
 - Rio Yokota, *12 Steps to a Fast Multipole Method on GPUs*, Taylorovi razvoji, gradnja stabla i faze. [Predavanje 1](04_FMM_Yokota_Lecture_1.pdf), [predavanje 2](05_FMM_Yokota_Lecture_2.pdf), [predavanje 3](06_FMM_Yokota_Lecture_3.pdf).
