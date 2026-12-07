@@ -17,8 +17,9 @@
 namespace {
 constexpr double dt = 0.001;
 constexpr int steps_per_frame = 2, panel_width = 300;
+constexpr std::size_t max_bodies = 10000;
 enum Control { count_id = 101, seed_id, distribution_id, backend_id, threads_id, fmm_order_id, theta_id, gravity_id,
-    start_id, reset_id, fit_id, random_id, orbit_id, perspective_id, xy_id, xz_id, status_id };
+    leaf_capacity_id, start_id, reset_id, fit_id, random_id, orbit_id, perspective_id, xy_id, xz_id, status_id };
 constexpr const wchar_t* labels[] = {
     L"Direct - osnovna", L"Direct - blokovska", L"Direct - SIMD", L"Direct - OpenMP",
     L"Direct - OpenMP + SIMD", L"Barnes-Hut - osnovna", L"Barnes-Hut - optimizovana",
@@ -40,6 +41,7 @@ struct App {
     view3d::Vec3 lower{-1, -1, -1}, upper{1, 1, 1};
     int logical = std::max(1, omp_get_num_procs()), physical = 0, threads = 1;
     std::uint64_t steps = 0;
+    std::size_t tree_leaves = 0;
     bool running = false, dirty = false, clustered = false, orbit = true, dragging = false;
     POINT mouse{};
     std::chrono::steady_clock::time_point last_tick;
@@ -86,6 +88,8 @@ void update_controls(const App& a) {
     EnableWindow(control(a, threads_id), !a.running && nbody::parallel(backend));
     EnableWindow(control(a, fmm_order_id), !a.running && nbody::fmm_backend(backend));
     EnableWindow(control(a, theta_id), !a.running && nbody::barnes_hut_backend(backend));
+    EnableWindow(control(a, leaf_capacity_id),
+        !a.running && (nbody::barnes_hut_backend(backend) || nbody::fmm_backend(backend)));
     SetWindowTextW(control(a, start_id), a.running ? L"Pauziraj simulaciju" : L"Pokreni simulaciju");
 }
 void update_status(const App& a) {
@@ -95,6 +99,8 @@ void update_status(const App& a) {
       << L"\nTijela: " << a.bodies.size() << L"   Niti: " << a.threads << L" / " << a.logical
       << L"\nKoraci: " << a.steps << L"   t: " << std::fixed << std::setprecision(3) << a.steps * dt
       << L"\nProracun: " << std::setprecision(2) << a.compute_ms << L" ms/korak";
+    if (a.tree_leaves)
+        s << L"\nListovi: " << a.tree_leaves << L"   Kapacitet: " << a.config.leaf_capacity;
     if (a.bodies.size()) {
         const auto z = std::minmax_element(a.bodies.z.begin(), a.bodies.z.end());
         s << L"\nZ: " << *z.first << L" ... " << *z.second;
@@ -126,7 +132,7 @@ void fit_view(App& a, bool remember_bounds = false) {
 }
 void reset(App& a) {
     const auto n = integer(control(a, count_id)), seed = integer(control(a, seed_id));
-    if (!n || n > 10000) throw std::invalid_argument("Broj tijela mora biti 1..10000.");
+    if (!n || n > max_bodies) throw std::invalid_argument("Broj tijela mora biti 1..10000.");
     const auto backend = selected_backend(a);
     const auto threads = nbody::parallel(backend) ? integer(control(a, threads_id)) : 1;
     if (!threads || threads > std::uint64_t(a.logical)) throw std::invalid_argument("Broj niti prelazi broj dostupnih logickih procesora.");
@@ -141,6 +147,12 @@ void reset(App& a) {
         !std::isfinite(stored_gravity) || (gravity > 0 && stored_gravity == 0))
         throw std::invalid_argument("G mora biti konacan broj >= 0, predstavljiv u preciznosti programa.");
     config.gravity = stored_gravity;
+    if (nbody::barnes_hut_backend(backend) || nbody::fmm_backend(backend)) {
+        const auto capacity = integer(control(a, leaf_capacity_id));
+        if (capacity == 0 || capacity > max_bodies)
+            throw std::invalid_argument("Kapacitet lista mora biti 1..10000.");
+        config.leaf_capacity = std::size_t(capacity);
+    }
     if (nbody::barnes_hut_backend(backend)) {
         const auto value = text(control(a, theta_id));
         std::size_t used = 0;
@@ -167,21 +179,26 @@ void reset(App& a) {
         }
     }
     nbody::Acceleration acceleration;
-    nbody::accelerations(bodies, acceleration, config, backend);
+    nbody::SolverTiming timing;
+    nbody::accelerations(bodies, acceleration, config, backend, &timing);
     a.bodies = std::move(bodies); a.acceleration = std::move(acceleration);
     a.config = config; a.backend = backend; a.threads = actual_threads; a.clustered = clustered;
+    a.tree_leaves = timing.tree_leaves;
     a.running = a.dirty = false; a.steps = 0; a.compute_ms = 0;
     fit_view(a, true); update_controls(a); update_status(a);
 }
 void advance(App& a) {
     const auto begin = std::chrono::steady_clock::now();
+    nbody::SolverTiming timing;
     for (int k = 0; k < steps_per_frame; ++k)
-        nbody::step(a.bodies, a.acceleration, a.config, a.backend, dt);
+        nbody::step(a.bodies, a.acceleration, a.config, a.backend, dt,
+            k + 1 == steps_per_frame ? &timing : nullptr);
     a.compute_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count() / steps_per_frame;
     for (const auto* values : {&a.bodies.x, &a.bodies.y, &a.bodies.z, &a.bodies.vx, &a.bodies.vy, &a.bodies.vz})
         for (auto value : *values) if (!std::isfinite(value))
             throw std::runtime_error("Simulacija je izasla iz numerickog opsega. Resetujte stanje.");
     a.steps += steps_per_frame;
+    a.tree_leaves = timing.tree_leaves;
     update_status(a);
 }
 COLORREF blend(COLORREF a, COLORREF b, double t) {
@@ -298,32 +315,35 @@ void create_controls(App& a) {
     const auto threads = L"Broj CPU niti (1-" + std::to_wstring(a.logical) + L")";
     const wchar_t* fields[]{L"Broj tijela (1-10000)", L"Seed pocetnog stanja", L"Pocetni raspored",
         L"Implementacija", threads.c_str(), L"Theta (Barnes-Hut)"};
-    for (int k = 0; k < 6; ++k) child(a, L"STATIC", fields[k], 0, 0, 22, 100 + 48 * k, k >= 4 ? 122 : 256, 18);
-    child(a, L"STATIC", L"Red FMM (1-6)", 0, 0, 154, 292, 124, 18);
-    child(a, L"STATIC", L"Gravitacija (G)", 0, 0, 154, 340, 124, 18);
-    child(a, L"EDIT", L"1024", ES_NUMBER | WS_TABSTOP, count_id, 22, 118, 256, 28);
-    child(a, L"EDIT", L"42", ES_NUMBER | WS_TABSTOP, seed_id, 22, 166, 188, 28);
-    child(a, L"BUTTON", L"Novi", WS_TABSTOP, random_id, 218, 166, 60, 28);
-    const auto dist = child(a, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, distribution_id, 22, 214, 256, 180);
+    for (int k = 0; k < 6; ++k) child(a, L"STATIC", fields[k], 0, 0, 22, 100 + 44 * k, k >= 4 ? 122 : 256, 18);
+    child(a, L"STATIC", L"Red FMM (1-6)", 0, 0, 154, 276, 124, 18);
+    child(a, L"STATIC", L"Gravitacija (G)", 0, 0, 154, 320, 124, 18);
+    child(a, L"EDIT", L"1024", ES_NUMBER | WS_TABSTOP, count_id, 22, 118, 256, 26);
+    child(a, L"EDIT", L"42", ES_NUMBER | WS_TABSTOP, seed_id, 22, 162, 188, 26);
+    child(a, L"BUTTON", L"Novi", WS_TABSTOP, random_id, 218, 162, 60, 26);
+    const auto dist = child(a, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, distribution_id, 22, 206, 256, 180);
     for (auto label : {L"Ravnomjerno / 3D kocka", L"Dva 3D klastera"}) SendMessageW(dist, CB_ADDSTRING, 0, LPARAM(label));
     SendMessageW(dist, CB_SETCURSEL, 0, 0);
-    const auto backend = child(a, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, backend_id, 22, 262, 256, 320);
+    const auto backend = child(a, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, backend_id, 22, 250, 256, 320);
     for (auto label : labels) SendMessageW(backend, CB_ADDSTRING, 0, LPARAM(label));
     const auto index = std::find(nbody::backends.begin(), nbody::backends.end(), a.backend) - nbody::backends.begin();
     SendMessageW(backend, CB_SETCURSEL, index, 0);
-    child(a, L"EDIT", std::to_wstring(std::min(4, a.logical)).c_str(), ES_NUMBER | WS_TABSTOP, threads_id, 22, 310, 122, 28);
-    child(a, L"EDIT", std::to_wstring(a.config.fmm_order).c_str(), ES_NUMBER | WS_TABSTOP, fmm_order_id, 154, 310, 124, 28);
-    child(a, L"EDIT", L"0.5", WS_TABSTOP, theta_id, 22, 358, 122, 28);
-    child(a, L"EDIT", L"1", WS_TABSTOP, gravity_id, 154, 358, 124, 28);
-    child(a, L"BUTTON", L"Pokreni simulaciju", BS_DEFPUSHBUTTON | WS_TABSTOP, start_id, 22, 398, 256, 34);
-    child(a, L"BUTTON", L"Resetuj", WS_TABSTOP, reset_id, 22, 440, 122, 30);
-    child(a, L"BUTTON", L"Uklopi 3D", WS_TABSTOP, fit_id, 154, 440, 124, 30);
-    child(a, L"BUTTON", L"Perspektiva", WS_TABSTOP, perspective_id, 22, 478, 122, 28);
-    child(a, L"BUTTON", L"XY", WS_TABSTOP, xy_id, 154, 478, 58, 28);
-    child(a, L"BUTTON", L"XZ", WS_TABSTOP, xz_id, 220, 478, 58, 28);
-    const auto orbit = child(a, L"BUTTON", L"Automatska rotacija", BS_AUTOCHECKBOX | WS_TABSTOP, orbit_id, 22, 514, 256, 22);
+    child(a, L"EDIT", std::to_wstring(std::min(4, a.logical)).c_str(), ES_NUMBER | WS_TABSTOP, threads_id, 22, 294, 122, 26);
+    child(a, L"EDIT", std::to_wstring(a.config.fmm_order).c_str(), ES_NUMBER | WS_TABSTOP, fmm_order_id, 154, 294, 124, 26);
+    child(a, L"EDIT", L"0.5", WS_TABSTOP, theta_id, 22, 338, 122, 26);
+    child(a, L"EDIT", L"1", WS_TABSTOP, gravity_id, 154, 338, 124, 26);
+    child(a, L"STATIC", L"Kapacitet lista", 0, 0, 22, 375, 122, 18);
+    child(a, L"EDIT", std::to_wstring(a.config.leaf_capacity).c_str(), ES_NUMBER | WS_TABSTOP,
+        leaf_capacity_id, 154, 368, 124, 26);
+    child(a, L"BUTTON", L"Pokreni simulaciju", BS_DEFPUSHBUTTON | WS_TABSTOP, start_id, 22, 400, 256, 30);
+    child(a, L"BUTTON", L"Resetuj", WS_TABSTOP, reset_id, 22, 436, 122, 26);
+    child(a, L"BUTTON", L"Uklopi 3D", WS_TABSTOP, fit_id, 154, 436, 124, 26);
+    child(a, L"BUTTON", L"Perspektiva", WS_TABSTOP, perspective_id, 22, 468, 122, 26);
+    child(a, L"BUTTON", L"XY", WS_TABSTOP, xy_id, 154, 468, 58, 26);
+    child(a, L"BUTTON", L"XZ", WS_TABSTOP, xz_id, 220, 468, 58, 26);
+    const auto orbit = child(a, L"BUTTON", L"Automatska rotacija", BS_AUTOCHECKBOX | WS_TABSTOP, orbit_id, 22, 498, 256, 20);
     SendMessageW(orbit, BM_SETCHECK, BST_CHECKED, 0);
-    child(a, L"STATIC", L"", 0, status_id, 22, 548, 256, 88);
+    child(a, L"STATIC", L"", 0, status_id, 22, 522, 256, 120);
 }
 LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
     auto* a = reinterpret_cast<App*>(GetWindowLongPtrW(window, GWLP_USERDATA));
@@ -362,7 +382,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
                     std::random_device random;
                     SetWindowTextW(control(*a, seed_id), std::to_wstring((std::uint64_t(random()) << 32) | random()).c_str());
                 }
-            } else if (id >= count_id && id <= gravity_id && (HIWORD(wparam) == EN_CHANGE || HIWORD(wparam) == CBN_SELCHANGE)) {
+            } else if (id >= count_id && id <= leaf_capacity_id && (HIWORD(wparam) == EN_CHANGE || HIWORD(wparam) == CBN_SELCHANGE)) {
                 a->dirty = true;
                 if (control(*a, start_id)) { update_controls(*a); update_status(*a); }
             }

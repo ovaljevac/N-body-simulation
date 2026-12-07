@@ -30,7 +30,7 @@ struct Tree {
     // SIMD izvori su u istom prostornom poretku kao order. Priprema se
     // ukljucuje u tree_seconds i potrebna je samo SIMD izvedbama.
     std::vector<Real> x, y, z, mass;
-    std::size_t depth = 0;
+    std::size_t depth = 0, leaves = 0;
 };
 
 std::size_t build_node(Tree& tree, const Bodies& bodies, const Config& config,
@@ -81,6 +81,7 @@ std::size_t build_node(Tree& tree, const Bodies& bodies, const Config& config,
             if (tree.store_children) tree.children[index][child] = child_index;
         }
     }
+    tree.leaves += node.leaf;
     node.next = tree.nodes.size();
     tree.nodes[index] = node;
     return index;
@@ -280,6 +281,7 @@ void barnes_hut(const Bodies& bodies, Acceleration& acceleration, const Config& 
         timing->force_seconds = std::chrono::duration<double>(finished - built).count();
         timing->tree_nodes = tree.nodes.size();
         timing->tree_depth = tree.depth;
+        timing->tree_leaves = tree.leaves;
     }
 }
 

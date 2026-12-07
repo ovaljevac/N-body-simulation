@@ -109,6 +109,7 @@ struct Tree {
     std::vector<Cell> cells;
     std::vector<std::vector<std::size_t>> levels;
     std::vector<std::size_t> order;
+    std::size_t leaves = 0;
 };
 
 struct Sources {
@@ -156,6 +157,7 @@ std::size_t build_cell(Tree& tree, const Bodies& bodies, const Config& config,
                 offsets[child], offsets[child + 1], id, depth + 1);
         }
     }
+    tree.leaves += cell.leaf;
     tree.cells[id] = std::move(cell);
     return id;
 }
@@ -440,6 +442,7 @@ void fmm(const Bodies& bodies, Acceleration& acceleration, const Config& config,
         timing->force_seconds = std::chrono::duration<double>(Clock::now() - built).count();
         timing->tree_nodes = tree.cells.size();
         timing->tree_depth = tree.levels.size() - 1;
+        timing->tree_leaves = tree.leaves;
         if (has_far) timing->fmm_m2l_seconds = std::chrono::duration<double>(m2l_end - m2l_begin).count();
         for (const auto& cell : tree.cells) {
             timing->fmm_m2l_pairs += cell.far.size();

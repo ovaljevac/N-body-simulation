@@ -185,6 +185,8 @@ Prikaz koristi sve tri koordinate položaja i brzine. Svih 15 CPU izvedbi poziva
 
 Lijevo povlačenje mišem rotira kameru, točak zumira, a Uklopi centrira i udaljava pogled da obuhvati trenutno stanje. Perspektiva vraća početni ugao; XY i XZ biraju pogled duž koordinatnih osa. Automatska rotacija radi tokom simulacije i isključuje se ručnim povlačenjem. Kamera ne mijenja fiziku. Početni žičani okvir i podna mreža služe samo kao prostorni orijentir, nisu zidovi simulacije. Čestice se projektuju perspektivno, sortiraju od udaljenih prema bliskim i prikazuju s dubinskim sjenčenjem i veličinom.
 
+Polje **Kapacitet lista** dostupno je za Barnes–Hut i FMM. Prima cijeli broj od 1 do 10.000, a početna vrijednost je 8. Pauziraj simulaciju, promijeni kapacitet pa klikni **Resetuj** ili **Pokreni simulaciju**. Status prikazuje primijenjeni kapacitet i stvarni broj listova u zadnjem stablu. Za poređenje kapaciteta 8 i 32 zadrži isti seed, broj tijela, algoritam i broj niti.
+
 Polje Gravitacija (G) mijenja `Config::gravity` za sve izvedbe. Podrazumijevano je G=1; prihvataju se konačne nenegativne vrijednosti predstavljive u odabranoj preciznosti, uz decimalnu tačku ili naučnu notaciju (npr. `0.5` ili `6.6743e-11`). G=0 isključuje gravitaciono ubrzanje. Polje je zaključano tokom rada; nakon pauziranja novi unos primjenjuje se klikom na Pokreni ili Resetuj, uz ponovno stvaranje početnog stanja. Status prikazuje trenutno primijenjeni G.
 
 3D crtanje koristi Windows GDI i CPU projekciju, bez dodatnih grafičkih biblioteka. Ovo ne dodaje CUDA/GPU solver. Prikazano vrijeme koraka ne uključuje projekciju i crtanje i nije zamjena za odvojeni benchmark. Kamera ima zasebne testove perspektive, rotacije, translacije i odsijecanja nevažećih tačaka.
@@ -225,7 +227,7 @@ Graf vremena koristi šest stvarno izmjerenih veličina N i sjenčenje minimum�
 
 ## Provjera ispravnosti
 
-`tests.cpp` sadrži deset scenarija, uključujući zajedničke, Barnes–Hut i FMM provjere. Isti program pokreće se u FP32 i FP64 buildu.
+`tests.cpp` sadrži jedanaest scenarija, uključujući zajedničke provjere, Barnes–Hut, FMM i brojanje listova. Isti program pokreće se u FP32 i FP64 buildu.
 
 | Scenario | Šta se provjerava |
 | --- | --- |

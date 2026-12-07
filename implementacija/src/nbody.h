@@ -47,6 +47,7 @@ struct SolverTiming {
     double force_seconds = 0;
     std::size_t tree_nodes = 0;
     std::size_t tree_depth = 0;
+    std::size_t tree_leaves = 0;
     std::size_t fmm_m2l_pairs = 0;
     std::size_t fmm_p2p_pairs = 0;
     double fmm_m2l_seconds = 0;

@@ -261,6 +261,28 @@ void fmm_depth_and_validation() {
     }
 }
 
+void tree_leaf_counts() {
+    Bodies bodies(8);
+    for (std::size_t i = 0; i < bodies.size(); ++i) {
+        bodies.x[i] = i & 1 ? 1 : -1;
+        bodies.y[i] = i & 2 ? 1 : -1;
+        bodies.z[i] = i & 4 ? 1 : -1;
+    }
+    Acceleration acceleration;
+    SolverTiming timing;
+    for (auto backend : {Backend::bh_openmp_simd, Backend::fmm_openmp_simd}) {
+        Config config;
+        config.leaf_capacity = 1;
+        accelerations(bodies, acceleration, config, backend, &timing);
+        require(timing.tree_nodes == 9 && timing.tree_leaves == 8, "Jedan list po oktantu");
+        config.leaf_capacity = bodies.size();
+        accelerations(bodies, acceleration, config, backend, &timing);
+        require(timing.tree_nodes == 1 && timing.tree_leaves == 1, "Korijen je jedini list");
+    }
+    accelerations(bodies, acceleration, Config{}, Backend::sequential, &timing);
+    require(timing.tree_leaves == 0, "Direct nema listove stabla");
+}
+
 int main() {
     try {
         omp_set_dynamic(0);
@@ -275,7 +297,8 @@ int main() {
         bh_simd_leaves();
         fmm_approximation();
         fmm_depth_and_validation();
-        std::cout << "PASS: 10 test scenarios (" << (sizeof(Real) == 4 ? "FP32" : "FP64") << ")\n";
+        tree_leaf_counts();
+        std::cout << "PASS: 11 test scenarios (" << (sizeof(Real) == 4 ? "FP32" : "FP64") << ")\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
