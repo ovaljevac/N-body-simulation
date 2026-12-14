@@ -2,7 +2,7 @@
 
 ## Izvještaji
 
-- [Finalna CPU analiza](finalna-cpu-analiza/Finalna-CPU-analiza.pdf) obuhvata skaliranje nitima, grešku i VTune profilisanje.
+- [Finalna CPU analiza](finalna-cpu-analiza/Finalna-CPU-analiza.pdf) obuhvata grešku, VTune profilisanje i poređenje ubrzanja i efikasnosti po broju niti (str. 21).
 - [Kratka CPU analiza](kratka-cpu-analiza/Kratka-CPU-analiza.pdf) donosi ranije mjerenje i poređenje veličine Barnes–Hut čvorova.
 - [FMM na CPU-u](algoritmi/FMM-CPU.md) opisuje matematički razvoj, implementaciju i eksperimente.
 
