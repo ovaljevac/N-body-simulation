@@ -10,7 +10,11 @@ Trenutna verzija ima **15 CPU izvedbi**, po pet za svaki algoritam. Podržava FP
 | Barnes–Hut | Predstavlja dovoljno udaljenu ćeliju ukupnom masom u centru mase. | Rekurzivna, iterativna, OpenMP, SIMD i OpenMP + SIMD |
 | FMM | Prenosi multipolne razvoje između udaljenih ćelija, uz direktnu obradu bliskih parova. | Sekvencijalna, keširana, OpenMP, SIMD i OpenMP + SIMD |
 
-## Pokretanje
+## Windows paket
+
+Preuzmite [Windows x64 ZIP](https://github.com/ovaljevac/N-body-simulation/releases/tag/v0.1.0) i raspakujte ga. Pokrenite `nbody_viewer.exe` za 2D ili `nbody_viewer3d.exe` za 3D simulaciju. Za benchmark iz terminala koristite `nbody_bench.exe`. Kratak primjer komande nalazi se u `UPUTSTVO.txt` unutar paketa.
+
+## Pokretanje iz izvornog koda
 
 Potreban je CMake 3.20 ili noviji i GCC ili Clang s podrškom za C++20 i OpenMP. Na Windowsu se koristi GCC/MinGW-w64. Python i Matplotlib služe za obradu rezultata i grafikone.
 
