@@ -10,7 +10,7 @@ endif()
 
 find_package(OpenMP REQUIRED COMPONENTS CXX)
 option(NBODY_NATIVE "Optimize for the build machine (binary is less portable)" OFF)
-option(NBODY_DOUBLE "Use double instead of float throughout the simulation" OFF)
+option(NBODY_DOUBLE "Store simulation state and accelerations in FP64" OFF)
 option(NBODY_VECTOR_REPORT "Emit GCC vectorization diagnostics for SIMD kernel" OFF)
 add_library(nbody_core src/nbody.cpp src/direct.cpp src/simd.cpp src/barnes_hut.cpp src/fmm.cpp)
 target_link_libraries(nbody_core PUBLIC OpenMP::OpenMP_CXX)
@@ -21,8 +21,7 @@ if(NBODY_DOUBLE)
   target_compile_definitions(nbody_core PUBLIC NBODY_DOUBLE)
 endif()
 
-# Skalarne petlje ostaju skalarne da bi poređenje sa SIMD-om bilo jasno.
-# Zato SIMD funkcije imaju svoj prevodilački modul, bez dodatnih omotača.
+# Automatska vektorizacija skalarnih Direct petlji isključena je radi poređenja sa eksplicitnim SIMD-om.
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   set_source_files_properties(src/direct.cpp PROPERTIES COMPILE_OPTIONS "-fno-tree-vectorize;-fno-tree-slp-vectorize")
   if(NBODY_VECTOR_REPORT)
@@ -66,7 +65,7 @@ if(NBODY_VIEWER)
   add_subdirectory(vizualizacija)
 endif()
 
-# Independent 3D viewer; enabling it does not change the existing 2D target.
+# Opcionalni 3D prikaz.
 option(NBODY_VIEWER_3D "Build the Windows 3D simulation window" OFF)
 if(NBODY_VIEWER_3D)
   if(NOT WIN32)

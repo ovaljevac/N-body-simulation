@@ -26,8 +26,7 @@ if ($DebugBuild) { $buildName += '-debug' }
 $build = Join-Path $repoRoot $buildName
 $nativeFlag = if ($Native) { 'ON' } else { 'OFF' }
 $doubleFlag = if ($DoublePrecision) { 'ON' } else { 'OFF' }
-# FP32 i FP64 koriste isti čitljiv kod i odvojene build foldere.
-# Ostatak sistema ostaje nepromijenjen; PATH se dopunjava samo u ovom procesu.
+# FP32 i FP64 se prevode u odvojene direktorije.
 & $cmakeExe -S $repoRoot -B $build -G 'MinGW Makefiles' "-DCMAKE_BUILD_TYPE=$config" "-DNBODY_NATIVE=$nativeFlag" "-DNBODY_DOUBLE=$doubleFlag"
 if ($LASTEXITCODE) { throw 'CMake configuration failed' }
 & $cmakeExe --build $build --parallel 4

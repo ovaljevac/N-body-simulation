@@ -13,7 +13,7 @@ import matplotlib.pyplot as plt
 from plot_styles import PARALLEL_BACKENDS, curve_style
 
 p = argparse.ArgumentParser(description=__doc__)
-p.add_argument('root', type=Path, help='Folder sa scaling/ i theta/ rezultatima')
+p.add_argument('root', type=Path, help='Direktorij s rezultatima Direct i Barnes–Hut serija u scaling/ i theta/')
 a = p.parse_args()
 root = a.root.resolve()
 def read(folder, name='summary.csv'):
@@ -49,13 +49,7 @@ for folder, summaries in [('scaling', rows), ('theta', theta)]:
             raise ValueError('Numerička greška prelazi zadani prag.')
 print(f'CSV provjera prošla: {len(rows)} scaling grupa i {len(theta)} theta grupa, po 7 ponavljanja.')
 meta = json.loads((root / 'scaling/metadata.json').read_text(encoding='utf-8'))
-cpu = meta.get('processor_identifier') or meta.get('processor')
-try:
-    import winreg
-    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'HARDWARE\DESCRIPTION\System\CentralProcessor\0') as key:
-        cpu = winreg.QueryValueEx(key, 'ProcessorNameString')[0].strip()
-except (ImportError, OSError):
-    pass
+cpu = meta.get('processor_identifier') or meta.get('processor') or 'nije zabilježen'
 nmax = max(int(r['n']) for r in rows)
 pmax = max(int(r['threads']) for r in rows)
 parallel = [backend for backend in PARALLEL_BACKENDS if any(r['backend'] == backend for r in rows)]
@@ -83,12 +77,12 @@ if parallel:
         ax.legend(fontsize=8)
     axes[0].set_ylabel('Ubrzanje prema serijskoj osnovi (×)')
     fig.suptitle(f'Skaliranje OpenMP izvedbi pri N = {nmax}\n'
-                 'Osnove: sequential za openmp · simd za openmp_simd · bh_optimized za bh_openmp', fontsize=11)
+                 'Serijske osnove: sequential, simd, bh_optimized i bh_simd', fontsize=11)
     save(fig, 'thread_speedup')
 
 fig, axes = plt.subplots(1, 2, figsize=(12, 4.7), layout='constrained')
 for ax, (dist, title) in zip(axes, distributions):
-    for backend in ['bh_sequential', 'bh_optimized', 'bh_openmp']:
+    for backend in ['bh_sequential', 'bh_optimized', 'bh_simd', 'bh_openmp', 'bh_openmp_simd']:
         candidates = [r for r in theta if r['distribution'] == dist and r['backend'] == backend]
         if not candidates:
             continue
@@ -110,11 +104,14 @@ lines = ['# Izvještaj o CPU benchmarku N-body simulacije', '',
          f'- Build: {raw[0]["build_type"]}; preciznost: {raw[0]["precision"]}; kompajler: {raw[0]["compiler"]}; native: {raw[0]["native"]}.',
          '- Režim force: položaji su zamrznuti; mjeri se računanje ubrzanja, bez GUI-ja i integracije.',
          '- N = ' + ', '.join(str(n) for n in sorted({int(r['n']) for r in rows})) + '. Broj niti: ' + ', '.join(map(str, thread_counts)) + '.',
-         f'- Sedam mjerenih ponavljanja, {steps} evaluacija po ponavljanju i jedno zagrijavanje. Prikazana je medijana vremena jedne evaluacije; sjenčenje označava minimum–maksimum.',
-         '- Seed 42, G=1, epsilon=0.01; Barnes–Hut: θ=0.5, kapacitet lista 8, maksimalna dubina 32. Isti ulazi za sve izvedbe.',
+         f'- Sedam mjerenih ponavljanja, {steps} evaluacija po ponavljanju. Prikazana je medijana vremena jedne evaluacije; sjenčenje označava minimum–maksimum.',
+         '- Postavke serije skaliranja: ' + ', '.join(
+             f'{label} = ' + '/'.join(sorted({r[key] for r in raw}, key=float))
+             for key, label in [('seed', 'seed'), ('gravity', 'G'), ('epsilon', 'ε'),
+                                ('theta', 'θ'), ('leaf_capacity', 'kapacitet lista'), ('max_depth', 'dubina stabla')]) + '.',
          '- U vrijeme ulazi javni poziv solvera sa validacijom; Barnes–Hut uključuje sekvencijalnu gradnju i alokacije stabla. FP64 referenca i provjera greške računaju se izvan tajmera.',
          '- Skalarnom i blokovskom modulu je isključena automatska vektorizacija radi kontrolisanog poređenja sa eksplicitnim SIMD modulom.',
-         '- Release build i sva tri postojeća CTest testa su prošli prije mjerenja. Svaka benchmark konfiguracija provjerava rezultat prema FP64 referenci.', '',
+         '- Svaka konfiguracija provjerava ubrzanja prema FP64 referenci prije mjerenja.', '',
          '## Vrijeme u zavisnosti od broja tijela', '',
          '![Vrijeme računanja](scaling/cpu_times.png)', '',
          'Obje ose su logaritamske. Tačke su mjerenja, a linije ih samo povezuju. Prav izgled krive ne označava linearnu složenost; T=c·N² je prava na log–log grafiku. Dvije raspodjele su odvojene jer utiču na strukturu Barnes–Hut stabla.', '',
@@ -141,14 +138,16 @@ for dist, _ in distributions:
 lines.extend(findings)
 if parallel:
     lines.extend(['', '## Skaliranje brojem niti', '', '![Ubrzanje nitima](thread_speedup.png)', '',
-                  'S(P)=T_serijsko/T_paralelno; efikasnost E(P)=S(P)/P. Za OpenMP+SIMD osnova je simd, a za BH OpenMP bh_optimized. Poređenje sa osnovnim sequential uključilo bi i druge optimizacije, pa ne bi izdvojilo doprinos niti.', '',
+                  'S(P)=T_serijsko/T_paralelno; efikasnost E(P)=S(P)/P. Serijske osnove su sequential i simd za Direct te bh_optimized i bh_simd za Barnes–Hut. Poređenje sa osnovnim sequential uključilo bi i druge optimizacije, pa ne bi izdvojilo doprinos niti.', '',
                   '| Raspodjela | Izvedba | Niti | Ubrzanje | Efikasnost |', '|---|---|---:|---:|---:|'])
     for r in rows:
         if int(r['n']) == nmax and int(r['threads']) == pmax and r.get('cpu_efficiency'):
             lines.append(f'| {r["distribution"]} | {r["backend"]} | {pmax} | {float(r["speedup_vs_matching_serial"]):.2f}× | {100*float(r["cpu_efficiency"]):.1f}% |')
     lines.extend(['', 'Efikasnost je odnos vremena, a ne procenat opterećenja procesora. Sekvencijalna gradnja stabla ograničava ukupno Barnes–Hut ubrzanje. Razlike mogu zavisiti i od raspoređivanja niti, frekvencije procesora i drugih procesa.', ''])
 lines.extend(['', '## Barnes–Hut: brzina i greška', '', '![Vrijeme i tačnost](theta_tradeoff.png)', '',
-              'Dodatno su izmjereni θ=0.2, 0.5 i 0.8 na N=4096. Veće θ dozvoljava više grupnih aproksimacija. Vrijeme i stvarna greška moraju se prikazati zajedno; niža cijena računanja ne znači jednaku tačnost kao Direct.', '',
+              'Izmjerene vrijednosti θ: ' + ', '.join(
+                  f'{value:g}' for value in sorted({float(r['theta']) for r in theta}))
+              + f' pri N={theta[0]["n"]}. Veće θ dopušta prihvatanje više grupnih aproksimacija.', '',
               f'| Raspodjela | θ | {phase_backend} ({theta_threads} niti), ms | L2 greška (%) |', '|---|---:|---:|---:|'])
 for r in theta:
     if r['backend'] == phase_backend and int(r['threads']) == theta_threads:

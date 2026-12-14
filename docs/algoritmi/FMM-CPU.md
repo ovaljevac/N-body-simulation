@@ -261,6 +261,7 @@ Red za Barnes–Hut s `theta=0.50` dolazi iz ranije referentne serije. Medijana 
 
 ## Literatura
 
-- Rio Yokota, *12 Steps to a Fast Multipole Method on GPUs*, Taylorovi razvoji, gradnja stabla i faze. [Predavanje 1](04_FMM_Yokota_Lecture_1.pdf), [predavanje 2](05_FMM_Yokota_Lecture_2.pdf), [predavanje 3](06_FMM_Yokota_Lecture_3.pdf).
-- Rio Yokota i Lorena A. Barba, tok FMM proračuna i paralelizacija. [A Tuned and Scalable Fast Multipole Method](07_FMM_Tuning_OpenMP_SIMD_Yokota_Barba.pdf).
-- Rio Yokota, obilazak dva stabla i izbor parova ćelija. [An FMM Based on Dual Tree Traversal for Many-Core Architectures](https://arxiv.org/abs/1209.3516).
+- Greengard i Rokhlin (1987), osnovna formulacija FMM-a. [A Fast Algorithm for Particle Simulations](https://doi.org/10.1016/0021-9991%2887%2990140-9)
+- Dehnen (2014), multipolni i lokalni razvoji za gravitacionu simulaciju. [A fast multipole method for stellar dynamics](https://link.springer.com/article/10.1186/s40668-014-0001-7)
+- Yokota i Barba (2012), tok FMM proračuna i paralelizacija. [A Tuned and Scalable Fast Multipole Method](07_FMM_Tuning_OpenMP_SIMD_Yokota_Barba.pdf)
+- Yokota (2013), obilazak dva stabla i izbor parova ćelija. [An FMM Based on Dual Tree Traversal for Many-Core Architectures](https://doi.org/10.1260/1748-3018.7.3.301)

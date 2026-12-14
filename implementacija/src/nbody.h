@@ -8,8 +8,8 @@
 
 namespace nbody {
 
-// Jedan tip broja koristi se u cijeloj simulaciji. CMake opcija NBODY_DOUBLE
-// bira FP64, a podrazumijevani build koristi FP32 kao buduća GPU verzija.
+// Real određuje preciznost stanja i izlaznih ubrzanja. NBODY_DOUBLE bira FP64.
+// FP64 referenca i unutrašnji proračun FMM-a koriste double u oba builda.
 #ifdef NBODY_DOUBLE
 using Real = double;
 #else

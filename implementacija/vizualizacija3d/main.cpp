@@ -98,7 +98,7 @@ void update_status(const App& a) {
       << L" | G=" << std::setprecision(4) << a.config.gravity
       << L"\nTijela: " << a.bodies.size() << L"   Niti: " << a.threads << L" / " << a.logical
       << L"\nKoraci: " << a.steps << L"   t: " << std::fixed << std::setprecision(3) << a.steps * dt
-      << L"\nProracun: " << std::setprecision(2) << a.compute_ms << L" ms/korak";
+      << L"\nProračun: " << std::setprecision(2) << a.compute_ms << L" ms/korak";
     if (a.tree_leaves)
         s << L"\nListovi: " << a.tree_leaves << L"   Kapacitet: " << a.config.leaf_capacity;
     if (a.bodies.size()) {
@@ -294,7 +294,7 @@ void paint(const App& a) {
     DrawTextW(dc, L"Gravitaciona simulacija / 3D prostor", -1, &title, DT_LEFT | DT_SINGLELINE);
     SetTextColor(dc, RGB(151, 171, 194));
     RECT hint{left + px(a, 24), height - px(a, 44), width - px(a, 12), height - px(a, 8)};
-    DrawTextW(dc, L"Povuci misem: rotacija  |  Tocak: zum  |  Okvir: pocetni opseg\nX / Y / Z fizika  |  dt = 0.001  |  2 koraka po osvjezavanju", -1, &hint, DT_LEFT);
+    DrawTextW(dc, L"Povuci mišem: rotacija  |  Točak: zum  |  Okvir: početni opseg\nX / Y / Z fizika  |  dt = 0.001  |  2 koraka po osvježavanju", -1, &hint, DT_LEFT);
     BitBlt(screen, 0, 0, width, height, dc, 0, 0, SRCCOPY);
     SelectObject(dc, old_bitmap); DeleteObject(bitmap); DeleteDC(dc); EndPaint(a.window, &info);
 }
@@ -310,13 +310,13 @@ void create_controls(App& a) {
     const auto title = child(a, L"STATIC", L"N-body 3D", 0, 0, 22, 14, 256, 34);
     SendMessageW(title, WM_SETFONT, WPARAM(a.heading), TRUE);
     child(a, L"STATIC", L"Perspektiva / CPU paralelizacija", 0, 0, 22, 50, 256, 20);
-    const auto cpu = L"Jezgre: " + (a.physical ? std::to_wstring(a.physical) : L"?") + L"   Logicki: " + std::to_wstring(a.logical);
+    const auto cpu = L"Jezgre: " + (a.physical ? std::to_wstring(a.physical) : L"?") + L"   Logički: " + std::to_wstring(a.logical);
     child(a, L"STATIC", cpu.c_str(), 0, 0, 22, 74, 256, 18);
     const auto threads = L"Broj CPU niti (1-" + std::to_wstring(a.logical) + L")";
-    const wchar_t* fields[]{L"Broj tijela (1-10000)", L"Seed pocetnog stanja", L"Pocetni raspored",
+    const wchar_t* fields[]{L"Broj tijela (1-10000)", L"Seed početnog stanja", L"Početni raspored",
         L"Implementacija", threads.c_str(), L"Theta (Barnes-Hut)"};
     for (int k = 0; k < 6; ++k) child(a, L"STATIC", fields[k], 0, 0, 22, 100 + 44 * k, k >= 4 ? 122 : 256, 18);
-    child(a, L"STATIC", L"Red FMM (1-6)", 0, 0, 154, 276, 124, 18);
+    child(a, L"STATIC", L"Red FMM-a (1-6)", 0, 0, 154, 276, 124, 18);
     child(a, L"STATIC", L"Gravitacija (G)", 0, 0, 154, 320, 124, 18);
     child(a, L"EDIT", L"1024", ES_NUMBER | WS_TABSTOP, count_id, 22, 118, 256, 26);
     child(a, L"EDIT", L"42", ES_NUMBER | WS_TABSTOP, seed_id, 22, 162, 188, 26);

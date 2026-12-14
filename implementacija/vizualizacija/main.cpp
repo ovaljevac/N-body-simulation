@@ -104,7 +104,7 @@ void update_status(const App& app) {
     status << (app.running ? L"Pokrenuto" : app.dirty ? L"Postavke cekaju primjenu" : L"Pauzirano")
            << L"\nTijela: " << app.bodies.size() << L"   Niti: " << app.threads << L" / " << app.logical_processors
            << L"\nKoraci: " << app.steps << L"   t: " << std::fixed << std::setprecision(3) << app.simulation_time
-           << L"\nProracun: " << std::setprecision(2) << app.compute_ms << L" ms/korak";
+           << L"\nProračun: " << std::setprecision(2) << app.compute_ms << L" ms/korak";
     SetWindowTextW(control(app, status_id), status.str().c_str());
 }
 
@@ -242,7 +242,7 @@ void paint(const App& app) {
     DrawTextW(buffer, L"Gravitaciona simulacija | ravan XY", -1, &title, DT_LEFT | DT_SINGLELINE);
     SetTextColor(buffer, RGB(149, 168, 190));
     RECT hint = {canvas.left + px(app, 24), height - px(app, 34), width - px(app, 20), height};
-    DrawTextW(buffer, L"Tocak misa: zum  |  Uklopi: centriranje  |  dt = 0.002", -1, &hint, DT_LEFT | DT_SINGLELINE);
+    DrawTextW(buffer, L"Točak miša: zum  |  Uklopi: centriranje  |  dt = 0.002", -1, &hint, DT_LEFT | DT_SINGLELINE);
     BitBlt(screen, 0, 0, width, height, buffer, 0, 0, SRCCOPY);
     SelectObject(buffer, old_bitmap);
     DeleteObject(bitmap);
@@ -267,10 +267,10 @@ void create_controls(App& app) {
     SendMessageW(title, WM_SETFONT, WPARAM(app.heading_font), TRUE);
     child(app, L"STATIC", L"CPU simulacija gravitacije", 0, 0, 24, 54, 250, 22);
     const auto cpu_info = L"Jezgre: " + (app.physical_cores ? std::to_wstring(app.physical_cores) : L"?")
-        + L"   Logicki procesori: " + std::to_wstring(app.logical_processors);
+        + L"   Logički procesori: " + std::to_wstring(app.logical_processors);
     child(app, L"STATIC", cpu_info.c_str(), 0, 0, 24, 80, 252, 18);
     const auto thread_label = L"Broj CPU niti (1-" + std::to_wstring(app.logical_processors) + L")";
-    const wchar_t* labels[] = {L"Broj tijela (1-10000)", L"Seed pocetnog stanja", L"Pocetni raspored",
+    const wchar_t* labels[] = {L"Broj tijela (1-10000)", L"Seed početnog stanja", L"Početni raspored",
         L"Implementacija", thread_label.c_str()};
     for (int k = 0; k < 5; ++k) child(app, L"STATIC", labels[k], 0, 0, 24, 100 + k * 64, 252, 22);
     child(app, L"EDIT", L"512", ES_NUMBER | WS_TABSTOP, count_id, 24, 122, 252, 30);

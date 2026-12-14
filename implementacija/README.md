@@ -2,9 +2,9 @@
 
 Direct računa djelovanje pojedinačnih tijela, Barnes–Hut koristi ukupnu masu i centar mase udaljenih grupa, a FMM prenosi razvoj omekšanog potencijala između ćelija. Sva tri algoritma koriste isti fizički model i zajedničku provjeru tačnosti.
 
-Kod, CMake konfiguracija, testovi, benchmark i skripte objedinjeni su u ovom folderu. Sve relativne putanje i komande ispod polaze iz foldera `implementacija/`. Literatura je u zasebnom repozitorijskom folderu `docs/`. Generisani rezultati, grafikoni i lokalni metapodaci ostaju u ignorisanom folderu `results/`.
+Kod, CMake konfiguracija, testovi, benchmark i skripte objedinjeni su u ovom folderu. Sve relativne putanje i komande ispod polaze iz foldera `implementacija/`. Izvještaji i literatura nalaze se u [docs/](../docs/README.md). Generisani rezultati, grafikoni i lokalni metapodaci ostaju u ignorisanom folderu `results/`.
 
-## Šta je završeno
+## CPU izvedbe
 
 | Varijanta | Šta se mijenja | Broj niti |
 | --- | --- | --- |
@@ -32,11 +32,11 @@ Ovih pet Direct varijanti podržavaju `float` i `double`, isti 3D model i iste u
 | `fmm_simd` | Isti keš i SIMD direktnih interakcija u listovima | 1 |
 | `fmm_openmp_simd` | SIMD obrade listova uz OpenMP podjelu računskih faza | Zadani P |
 
-Sva tri algoritma podržavaju FP32/FP64 izlaz i isti integrator. FMM momente, koeficijente i sabiranja računa u `double`. Windows modul `vizualizacija/` daje interaktivni 2D prikaz. GPU verzije su planirane.
+Sva tri algoritma podržavaju FP32/FP64 izlaz i isti integrator. FMM momente, koeficijente i sabiranja računa u `double`. Moduli `vizualizacija/` i `vizualizacija3d/` daju interaktivni 2D i 3D prikaz u Windowsu.
 
 `src/direct.cpp` sadrži tri direktno čitljive funkcije: `sequential`, `blocked` i `openmp`. `src/simd.cpp` sadrži `simd` i `openmp_simd`. Slične petlje su namjerno napisane zasebno da se razlike mogu pokazati i objasniti.
 
-`src/nbody.h` sadrži strukture i deklaracije, a `src/nbody.cpp` inicijalizaciju, provjeru ulaza, izbor funkcije, referentni proračun i integrator. `main.cpp` vodi benchmark, `tests.cpp` provjerava numeriku, a tri skripte služe buildu i obradi rezultata. Nema template kernela, praznih omotača ni unaprijed dodanih foldera za buduće algoritme.
+`src/nbody.h` sadrži strukture i deklaracije, a `src/nbody.cpp` inicijalizaciju, provjeru ulaza, izbor funkcije, referentni proračun i integrator. `main.cpp` pokreće benchmark, `tests.cpp` sadrži numeričke testove, a `profile.cpp` priprema radno opterećenje za profiler. Skripte za build, mjerenje i obradu rezultata nalaze se u `scripts/`.
 
 `src/barnes_hut.cpp` sadrži gradnju octree stabla i pet CPU izvedbi. Interni čvorovi i funkcije ostaju u tom jednom izvornom fajlu. Svi testovi su objedinjeni u `tests.cpp`, bez posebnog Barnes-Hut testnog programa.
 
@@ -91,7 +91,7 @@ Sve Barnes–Hut izvedbe grade isto stablo u jednom nizu. Osnovna verzija rekurz
 Primjeri iz foldera `implementacija/`:
 
 ```powershell
-# Tri BH verzije na istom ulazu i pri istoj aproksimaciji:
+# Sve Barnes–Hut izvedbe na istom ulazu i pri istoj aproksimaciji:
 ./build/nbody_bench.exe --algorithm barnes_hut --n 4096 --theta 0.5 --threads 4
 # Samo jedna verzija; theta=0 isključuje grupisanu aproksimaciju:
 ./build/nbody_bench.exe --backend bh_optimized --n 257 --theta 0
@@ -134,7 +134,7 @@ Ubrzanja moraju odgovarati trenutnim položajima prije poziva koraka. Solver ne 
 
 ## Build i pokretanje
 
-Potreban je C++20 GCC ili Clang, CMake i OpenMP runtime. Windows je provjeren sa prenosivim GCC/OpenMP alatom. MSVC podrška nije deklarisana jer klasični `/openmp` nije dovoljan za ovaj `omp simd` eksperiment. Linux komande su u glavnom README-u; Linux/Clang nije lokalno testiran.
+Potreban je C++20 GCC ili Clang, CMake i OpenMP runtime. Windows je provjeren sa prenosivim GCC/OpenMP alatom. MSVC podrška nije deklarisana jer klasični `/openmp` nije dovoljan za ovaj `omp simd` eksperiment. Linux build koristi komande ispod. Kombinacija Linux/Clang nije lokalno provjerena.
 
 Iz foldera `implementacija/` na Windowsu:
 
@@ -148,6 +148,15 @@ Iz foldera `implementacija/` na Windowsu:
 Preciznost se bira pri build-u: `Real` je podrazumijevano `float`, a opcija `NBODY_DOUBLE=ON` bira `double`. Tako nema template-a kroz algoritme ni odabira preciznosti tokom izvršavanja. Stara CLI opcija `--precision` je uklonjena. Za FP64 na Linuxu koristiti `cmake -S . -B build-double -DCMAKE_BUILD_TYPE=Release -DNBODY_DOUBLE=ON`, zatim build i CTest nad tim folderom.
 
 Windows skripta koristi alate sa PATH-a ili prenosive alate iz radnog prostora, ako su prisutni. Na drugom računaru može se zadati `-ToolsBin C:/putanja/w64devkit/bin`, uz CMake na PATH-u. Alati nisu dio izvornog repozitorija i skripta ništa ne preuzima niti sistemski instalira.
+
+Na Linuxu, iz foldera `implementacija/`:
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+./build/nbody_bench --algorithm all --n 1024 --threads 4
+```
 
 ## Interaktivni 2D prikaz
 
@@ -170,7 +179,7 @@ Prikaz koristi ugrađeni Windows GDI, bez dodatnih grafičkih biblioteka i bez P
 
 Prozor prikazuje posljednji prosjek računanja koraka bez crtanja. Benchmark koristi 3D ulaze, zagrijavanje i ponavljanja, a numerički testovi se pokreću odvojeno.
 
-## Zaseban interaktivni 3D prikaz
+## Interaktivni 3D prikaz
 
 Modul `vizualizacija3d/` pravi novi `nbody_viewer3d.exe`; postojeći 2D modul i njegov izvršni program ostaju odvojeni. Na Windowsu sa GCC/MinGW-w64, CMake i OpenMP alatima, iz foldera `implementacija/`:
 
@@ -185,13 +194,13 @@ Prikaz koristi sve tri koordinate položaja i brzine. Svih 15 CPU izvedbi poziva
 
 Lijevo povlačenje mišem rotira kameru, točak zumira, a Uklopi centrira i udaljava pogled da obuhvati trenutno stanje. Perspektiva vraća početni ugao; XY i XZ biraju pogled duž koordinatnih osa. Automatska rotacija radi tokom simulacije i isključuje se ručnim povlačenjem. Kamera ne mijenja fiziku. Početni žičani okvir i podna mreža služe samo kao prostorni orijentir, nisu zidovi simulacije. Čestice se projektuju perspektivno, sortiraju od udaljenih prema bliskim i prikazuju s dubinskim sjenčenjem i veličinom.
 
-Polje **Kapacitet lista** dostupno je za Barnes–Hut i FMM. Prima cijeli broj od 1 do 10.000, a početna vrijednost je 8. Pauziraj simulaciju, promijeni kapacitet pa klikni **Resetuj** ili **Pokreni simulaciju**. Status prikazuje primijenjeni kapacitet i stvarni broj listova u zadnjem stablu. Za poređenje kapaciteta 8 i 32 zadrži isti seed, broj tijela, algoritam i broj niti.
+Polje **Kapacitet lista** dostupno je za Barnes–Hut i FMM. Prima cijeli broj od 1 do 10.000, a početna vrijednost je 8. Za promjenu kapaciteta treba pauzirati simulaciju, unijeti vrijednost i odabrati **Resetuj** ili **Pokreni simulaciju**. Status prikazuje primijenjeni kapacitet i stvarni broj listova u zadnjem stablu. Pri poređenju kapaciteta 8 i 32 ostali parametri trebaju biti jednaki.
 
 Polje Gravitacija (G) mijenja `Config::gravity` za sve izvedbe. Podrazumijevano je G=1; prihvataju se konačne nenegativne vrijednosti predstavljive u odabranoj preciznosti, uz decimalnu tačku ili naučnu notaciju (npr. `0.5` ili `6.6743e-11`). G=0 isključuje gravitaciono ubrzanje. Polje je zaključano tokom rada; nakon pauziranja novi unos primjenjuje se klikom na Pokreni ili Resetuj, uz ponovno stvaranje početnog stanja. Status prikazuje trenutno primijenjeni G.
 
 3D crtanje koristi Windows GDI i CPU projekciju, bez dodatnih grafičkih biblioteka. Ovo ne dodaje CUDA/GPU solver. Prikazano vrijeme koraka ne uključuje projekciju i crtanje i nije zamjena za odvojeni benchmark. Kamera ima zasebne testove perspektive, rotacije, translacije i odsijecanja nevažećih tačaka.
 
-## Šta benchmark mjeri
+## Metodologija benchmarka
 
 - `--mode force` ponavlja računanje ubrzanja na zamrznutom ulazu. `--steps` je broj force evaluacija u jednom ponavljanju; CSV `seconds_per_step` je vrijeme jedne evaluacije.
 - `--mode simulate` mjeri zadani broj leapfrog koraka. Početna force evaluacija i priprema izlaznih nizova nisu dio vremena koraka; redovne force evaluacije, integracija i validacija ulaza jesu. Sve naredne Barnes-Hut gradnje, sa svojim alokacijama, uključene su u vrijeme u oba režima.
@@ -204,26 +213,26 @@ Polje Gravitacija (G) mijenja `Config::gravity` za sve izvedbe. Podrazumijevano 
 Kompletna mala CPU serija i obrada:
 
 ```powershell
-python scripts/run_cpu_benchmarks.py --exe build/nbody_bench.exe --out results/local --sizes 256 1024 4096 --threads 1 2 4 --repeats 5 --steps 3
+python scripts/run_cpu_benchmarks.py --exe build/nbody_bench.exe --algorithm all --out results/local --sizes 256 1024 4096 --threads 1 2 4 --repeats 5 --steps 3
 python scripts/plot_cpu_results.py results/local/summary.csv
 ```
 
 Prva skripta koristi samo Python standardnu biblioteku i čuva `raw.csv`, `summary.csv` i `metadata.json` sa tačnim komandama i podacima o sistemu. Druga zahtijeva Matplotlib i pravi PNG/SVG grafikon. Namjerno se ne pokreće N=100.000 i stotinu koraka kao podrazumijevani test.
 
-### Proširena mjerenja i izvještaj za odbranu
+### Izvještaj za Direct i Barnes–Hut
 
-Sljedeće komande pokretati redom, bez istovremenog izvršavanja drugih benchmarka:
+Ova serija koristi FP32 i sedam ponavljanja po konfiguraciji. Komande se pokreću redom. Za FMM mjerenja pogledati [FMM dokumentaciju](../docs/algoritmi/FMM-CPU.md).
 
 ```powershell
-python scripts/run_cpu_benchmarks.py --exe build/nbody_bench.exe --algorithm direct barnes_hut --sizes 512 1024 2048 4096 8192 16384 --threads 1 2 4 --repeats 7 --steps 2 --out results/openmp_2026-11-10/scaling
-python scripts/run_cpu_benchmarks.py --exe build/nbody_bench.exe --algorithm barnes_hut --sizes 4096 --theta 0.2 0.5 0.8 --threads 1 4 --repeats 7 --steps 2 --max-relative-error 0.12 --out results/openmp_2026-11-10/theta
-python scripts/plot_cpu_results.py results/openmp_2026-11-10/scaling/summary.csv
-python scripts/defence_report.py results/openmp_2026-11-10
+python scripts/run_cpu_benchmarks.py --exe build/nbody_bench.exe --algorithm direct barnes_hut --sizes 512 1024 2048 4096 8192 16384 --threads 1 2 4 --repeats 7 --steps 2 --out results/direct-bh/scaling
+python scripts/run_cpu_benchmarks.py --exe build/nbody_bench.exe --algorithm barnes_hut --sizes 4096 --theta 0.2 0.5 0.8 --threads 1 4 --repeats 7 --steps 2 --max-relative-error 0.12 --out results/direct-bh/theta
+python scripts/plot_cpu_results.py results/direct-bh/scaling/summary.csv
+python scripts/defence_report.py results/direct-bh
 ```
 
 Graf vremena koristi šest stvarno izmjerenih veličina N i sjenčenje minimum–maksimum; obje ose su logaritamske. OpenMP izvedbe imaju isprekidane linije, različite oznake i broj niti u legendi. `defence_report.py` dodatno pravi grafik skaliranja nitima na najvećem N, odnos vremena i greške za theta seriju te `izvjestaj.md` i samostalan `izvjestaj.html` sa ugrađenim slikama. Izvještaj opisuje ovu FP32 seriju sa navedenim parametrima; za drugačiji eksperiment treba prilagoditi i tekst metodologije. Rezultati ostaju u lokalnom ignorisanom folderu `results/`.
 
-`speedup_vs_sequential` poredi sa osnovnom verzijom istog algoritma. `speedup_vs_matching_serial` za Direct OpenMP koristi `sequential`, za Direct OpenMP + SIMD `simd`, za BH OpenMP `bh_optimized`, za BH OpenMP + SIMD `bh_simd`, a za FMM OpenMP `fmm_optimized`. CPU efikasnost je taj drugi odnos podijeljen stvarnim brojem niti. Hijerarhijski solveri u oba vremena uključuju pripremu stabla. Ako je u seriji izmjeren Direct, `speedup_vs_direct` koristi njegovo osnovno sekvencijalno vrijeme za isti broj tijela i raspored.
+`speedup_vs_sequential` poredi sa osnovnom verzijom istog algoritma. `speedup_vs_matching_serial` za Direct OpenMP koristi `sequential`, za Direct OpenMP + SIMD `simd`, za BH OpenMP `bh_optimized`, za BH OpenMP + SIMD `bh_simd`, za FMM OpenMP `fmm_optimized` i za FMM OpenMP + SIMD `fmm_simd`. CPU efikasnost je taj drugi odnos podijeljen stvarnim brojem niti. Hijerarhijski solveri u oba vremena uključuju pripremu stabla. Ako je u seriji izmjeren Direct, `speedup_vs_direct` koristi njegovo osnovno sekvencijalno vrijeme za isti broj tijela i raspored.
 
 ## Provjera ispravnosti
 
@@ -241,6 +250,7 @@ Graf vremena koristi šest stvarno izmjerenih veličina N i sjenčenje minimum�
 | BH SIMD listovi | Različite mase, kapaciteti 1/7/8/17/64, dubina 2, theta=0 i 0.5, oba rasporeda; rubovi SIMD vektora, vlastito djelovanje i rezultat na 1/4 niti. |
 | FMM aproksimacija | N=513, oba rasporeda, nejednake mase, dva epsilona, aktivni M2L i P2P. Red 6 smanjuje L2 grešku. SIMD odgovara skalarnoj aproksimaciji do tolerancije, a broj niti daje isti rezultat unutar svake varijante. |
 | FMM granice | Dubina 1, duplikati, tačan režim i odbijanje parametara izvan dozvoljenih raspona. |
+| Broj listova | Provjera broja nepraznih listova koji hijerarhijski solveri prijavljuju za različite kapacitete. |
 
 Zajedničko poređenje i simulacija koriste theta=0 i FMM razdvajanje 0, sa tolerancijom 2e-5 u FP32 i 2e-12 u FP64. Posebni scenariji provjeravaju aproksimacije. CTest pokreće numeričke scenarije, mjerenje sila i kratku simulaciju sa `--algorithm all`.
 
@@ -250,4 +260,4 @@ Performanse se porede skriptom `run_cpu_benchmarks.py` nad istim ulazima i broje
 
 Kod je implementiran za ovaj projekat. Fizički model i all-pairs princip odgovaraju pripremljenoj literaturi, posebno Nyland/Harris/Prins, *Fast N-Body Simulation with CUDA*, i Belleman i saradnici, *High performance direct gravitational N-body simulations ... II*. Njihovi GPU rezultati nisu predstavljeni kao naši. GPU tiling iz literature još nije implementiran; sadašnje blokiranje odnosi se na CPU keš i SoA podatke.
 
-Barnes-Hut koristi octree, masu/centar mase i kriterij otvaranja iz pripremljene literature (Barnesove *N-Body Methods* bilješke i Burtscher/Pingali, *An Efficient CUDA Implementation of the Tree-Based Barnes Hut n-Body Algorithm*). Ovdje su implementirane CPU verzije, bez preuzimanja njihovih GPU rezultata.
+Barnes-Hut koristi octree, masu/centar mase i kriterij otvaranja iz pripremljene literature (Barnes i Hut, *A hierarchical O(N log N) force-calculation algorithm*, te Burtscher i Pingali, *An Efficient CUDA Implementation of the Tree-Based Barnes Hut n-Body Algorithm*). Ovdje su implementirane CPU verzije, bez preuzimanja njihovih GPU rezultata.
